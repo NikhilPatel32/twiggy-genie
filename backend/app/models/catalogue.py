@@ -1,14 +1,27 @@
-from sqlalchemy import String, Text, Float, Integer, Boolean, ForeignKey, CheckConstraint, Index
+from sqlalchemy import (
+    String,
+    Text,
+    Float,
+    Integer,
+    Boolean,
+    ForeignKey,
+    CheckConstraint,
+    Index,
+)
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.db.database import Base
+
 
 class Restaurant(Base):
     __tablename__ = "restaurants"
     __table_args__ = (
         CheckConstraint("rating BETWEEN 0 AND 5", name="ck_restaurant_rating"),
         CheckConstraint("price_band BETWEEN 1 AND 4", name="ck_restaurant_price_band"),
-        CheckConstraint("lat BETWEEN -90 AND 90 AND lng BETWEEN -180 AND 180", name="ck_restaurant_coords"),
+        CheckConstraint(
+            "lat BETWEEN -90 AND 90 AND lng BETWEEN -180 AND 180",
+            name="ck_restaurant_coords",
+        ),
         Index("ix_restaurant_city_open_cuisine", "city", "is_open", "cuisine"),
     )
     id: Mapped[str] = mapped_column(String(4), primary_key=True)
@@ -23,6 +36,7 @@ class Restaurant(Base):
     is_open: Mapped[bool] = mapped_column(Boolean)
     price_band: Mapped[int] = mapped_column(Integer)
     dishes: Mapped[list["Dish"]] = relationship(back_populates="restaurant")
+
 
 class Dish(Base):
     __tablename__ = "dishes"
@@ -40,7 +54,7 @@ class Dish(Base):
     jain_friendly: Mapped[bool] = mapped_column(Boolean)
     spice_level: Mapped[int] = mapped_column(Integer)
     allergens: Mapped[list[str]] = mapped_column(ARRAY(String), nullable=False)
-    price: Mapped[int] = mapped_column(Integer)  # Whole INR, exact for this dataset
+    price: Mapped[int] = mapped_column(Integer)
     prep_minutes: Mapped[int] = mapped_column(Integer)
     rating: Mapped[float] = mapped_column(Float)
     restaurant: Mapped[Restaurant] = relationship(back_populates="dishes")
