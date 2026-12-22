@@ -1,0 +1,16 @@
+# Direct/core dependencies from the verified Linux Python 3.12 test run.
+# Not a full transitive lock. Windows Python 3.11 compatibility is to be verified.
+fastapi==0.141.1
+uvicorn==0.52.1
+sqlalchemy==2.1.10
+psycopg==3.3.10
+psycopg-binary==3.3.10
+alembic==1.20.1
+python-dotenv==1.2.2
+pydantic==2.13.4
+pytest==9.2.0
+httpx==0.28.1
+httpx2==2.18.1
+email-validator==2.4.0
+starlette==1.6.0
+anyio==4.14.2
