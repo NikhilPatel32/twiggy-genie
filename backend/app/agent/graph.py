@@ -13,6 +13,8 @@ from app.agent.schemas import (
     ToolFailure,
     ProviderUnavailable,
 )
+from app.agent.provider import plan_intent
+from app.agent.constraints import merge_text_constraints
 
 # ==========================================
 # 1. Confirmation phrases
@@ -260,6 +262,9 @@ def build_graph(client, planner=plan_intent):
     async def interpret(s):
 
         m = s["memory"]
+        # Capture common explicit safety constraints before the LLM,
+        # including turns where the planner asks for clarification.
+        merge_text_constraints(m, s["message"])
 
         context = {
             "message": s["message"],
