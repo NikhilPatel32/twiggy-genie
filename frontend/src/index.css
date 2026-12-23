@@ -4,35 +4,21 @@
     --color-primary: #285943;
     --color-primary-dark: #1e4533;
     --color-accent: #d9f28f;
-
     --color-background: #f7f7f0;
     --color-surface: #ffffff;
-
     --color-text-primary: #20271f;
     --color-text-secondary: #667065;
-
     --color-divider: #e3e6dc;
     --color-danger: #dc2626;
     --color-warning: #d97706;
 
     --font-sans: "Inter", "Segoe UI", system-ui, sans-serif;
-}
-
-* {
-    box-sizing: border-box;
-}
-
-html {
-    scroll-behavior: smooth;
+    --shadow-soft: 0 8px 40px rgba(30, 45, 32, 0.06);
 }
 
 body {
-    margin: 0;
-    min-width: 320px;
-    min-height: 100vh;
-    background-color: var(--color-background);
-    color: var(--color-text-primary);
-    font-family: var(--font-sans);
+    @apply m-0 min-h-screen min-w-[320px]
+           bg-background text-text-primary font-sans;
 }
 
 button {
@@ -45,9 +31,56 @@ button:disabled {
 }
 
 button:focus-visible,
+a:focus-visible,
 input:focus-visible,
 textarea:focus-visible,
 select:focus-visible {
     outline: 2px solid var(--color-primary);
     outline-offset: 3px;
+}
+
+@layer components {
+    .panel {
+        @apply rounded-2xl border border-divider
+               bg-surface shadow-soft;
+    }
+
+    .btn-primary {
+        @apply inline-flex items-center justify-center
+               gap-2 rounded-xl bg-primary
+               px-4 py-3 text-sm font-semibold
+               text-white transition-colors
+               hover:bg-primary-dark;
+    }
+
+    .btn-secondary {
+        @apply inline-flex items-center justify-center
+               gap-2 rounded-xl border border-divider
+               bg-white px-4 py-3 text-sm font-semibold
+               text-text-primary transition-colors
+               hover:bg-background;
+    }
+
+    .field {
+        @apply w-full rounded-xl border border-divider
+               bg-white px-4 py-3 text-sm
+               text-text-primary
+               placeholder:text-gray-400;
+    }
+
+    .field-label {
+        @apply grid gap-2 text-sm font-semibold;
+    }
+
+    .tag {
+        @apply inline-flex items-center gap-1.5
+               rounded-full bg-background
+               px-3 py-1.5 text-xs font-medium
+               text-text-secondary;
+    }
+
+    .error-banner {
+        @apply rounded-xl border border-red-200
+               bg-red-50 p-3 text-sm text-red-800;
+    }
 }
