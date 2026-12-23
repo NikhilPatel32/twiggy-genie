@@ -20,6 +20,7 @@ from app.services.simulator import run_simulator
 
 from app.mcp.server import create_mcp_server
 from app.mcp.auth import MCPGateway
+from app.agent.routes import router as genie_router
 
 logging.basicConfig(
     level=logging.INFO,
@@ -69,7 +70,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title=settings.APP_NAME,
-    version="0.3.0",
+    version="0.4.0",
     debug=settings.DEBUG,
     lifespan=lifespan,
 )
@@ -85,6 +86,7 @@ app.add_middleware(
 
 
 app.include_router(router)
+app.include_router(genie_router)
 
 
 @app.exception_handler(CommerceError)
@@ -100,7 +102,7 @@ def handle_commerce_error(request: Request, exc: CommerceError):
 
 @app.get("/")
 def root():
-    return {"message": "Welcome to Twiggy Genie", "version": "0.3.0", "docs": "/docs"}
+    return {"message": "Welcome to Twiggy Genie", "version": "0.4.0", "docs": "/docs"}
 
 
 @app.get("/api/health")

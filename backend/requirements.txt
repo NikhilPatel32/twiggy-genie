@@ -8,5 +8,7 @@ pydantic[email]>=2.0,<3.0
 pytest
 httpx
 httpx2
+langgraph==1.3.6
+langsmith==0.18.2
 
 mcp==1.29.0
