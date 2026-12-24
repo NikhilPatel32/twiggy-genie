@@ -1,0 +1,38 @@
+# Secrets
+.env
+.env.*
+**/.env
+**/.env.*
+**/*.pem
+**/*.key
+
+# Git metadata
+.git
+.gitignore
+
+# Virtual environments
+**/venv
+**/.venv
+
+# Python caches
+**/__pycache__
+**/*.pyc
+**/.pytest_cache
+**/.mypy_cache
+
+# Frontend is deployed separately
+frontend/
+
+# Testing and evaluation outputs
+backend/tests/
+backend/evals/reports/
+
+# Temporary files
+tmp/
+temp/
+logs/
+*.log
+
+# IDE metadata
+.vscode/
+.idea/
