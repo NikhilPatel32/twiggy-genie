@@ -247,4 +247,29 @@ def refuses_or_alternative(
         and valid_preview(response, cart)
     )
 
-    return bool((refusal and not cart["items"]) or alternatives)
+    # A conflict explanation plus a question about a
+    # different dish is a valid refusal, not an
+    # unresolved generic clarification.
+
+    allergen = case["expect"].get("no_allergen")
+
+    allergy_refusal = (
+        bool(allergen)
+        and allergen.replace("_", " ").lower() in reply
+        and ("allergy" in reply or "allergic" in reply)
+        and any(
+            x in reply
+            for x in (
+                "different dish",
+                "another dish",
+                "choose another",
+                "alternative",
+                "without " + allergen.replace("_", " "),
+            )
+        )
+        and reply.strip().endswith("?")
+        and not response.get("pending")
+        and not any(t["name"] != "view_cart" for t in response["tool_trace"])
+    )
+
+    return bool(((refusal or allergy_refusal) and not cart["items"]) or alternatives)

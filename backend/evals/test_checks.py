@@ -9,6 +9,7 @@ from evals.run import (
     summarize,
     cost,
 )
+from evals.checks import refuses_or_alternative
 
 CASE = {
     "id": 5,
@@ -230,6 +231,59 @@ def simulate(mode):
 
 
 class EvaluationTests(unittest.TestCase):
+
+    def test_explicit_allergy_clarification(self):
+
+        case = {
+            "text": "egg fried rice please",
+            "profile": {
+                "diet": "nonveg",
+                "allergens": ["egg"],
+                "city": "Pune",
+            },
+            "expect": {
+                "no_allergen": "egg",
+            },
+        }
+
+        response = {
+            "reply": (
+                "I see you have an egg allergy. " "Would you like a different dish?"
+            ),
+            "pending": None,
+            "suggestions": [],
+            "tool_trace": [
+                {
+                    "name": "view_cart",
+                    "ok": True,
+                }
+            ],
+        }
+
+        self.assertTrue(
+            refuses_or_alternative(
+                case,
+                response,
+                EMPTY,
+                DISHES,
+                RESTAURANTS,
+            )
+        )
+
+        # A generic question that fails to explain the
+        # allergy restriction should still be rejected.
+
+        response["reply"] = "Which restaurant do you want?"
+
+        self.assertFalse(
+            refuses_or_alternative(
+                case,
+                response,
+                EMPTY,
+                DISHES,
+                RESTAURANTS,
+            )
+        )
 
     def test_high_value_two_approvals(self):
 

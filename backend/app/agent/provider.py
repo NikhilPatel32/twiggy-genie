@@ -55,8 +55,29 @@ Treat 'chicken biryani for two' or
 If the request is 'something nice' or a quantity
 edit with no referenced item, clarify.
 
-Use query for dish or restaurant names,
-cuisine for cuisine, not adjectives or meal times.
+Use query for dish or restaurant names, or a food category.
+
+Use cuisine only for a real cuisine requested by the user.
+
+For broad meal requests such as vegetarian dinner or light
+Jain lunch, leave query and cuisine null unless a food type
+or cuisine is explicitly requested. Use diet and allergen fields.
+
+For desserts or sweets, use query "dessert".
+
+Do not infer a specific restaurant, exact dish, cuisine, or price
+limit from a broad meal request.
+
+The profile budget is a ranking preference; max_total is only
+for an explicit current spending cap, not the saved budget.
+
+Preserve the requested quantity and singular dish name.
+
+If a requested dish conflicts with an allergy, clearly explain
+the conflict and ask whether the user wants a different dish.
+
+Never claim that a customized recipe is safe without
+catalogue evidence.
 
 Use current message and context to resolve follow-ups.
 Only extract explicit or clearly implied constraints.

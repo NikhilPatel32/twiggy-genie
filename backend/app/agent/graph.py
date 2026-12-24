@@ -15,6 +15,7 @@ from app.agent.schemas import (
 )
 from app.agent.provider import plan_intent
 from app.agent.constraints import merge_text_constraints
+from app.services.search_terms import normalize_search_terms
 
 # ==========================================
 # 1. Confirmation phrases
@@ -518,10 +519,17 @@ def build_graph(client, planner=plan_intent):
 
         if remaining is not None and remaining < qty:
             return []
+        
+        query, cuisine = normalize_search_terms(
+        p.query,
+        p.cuisine,
+        profile,
+        c,
+        )
 
         args = {
-            "query": p.query,
-            "cuisine": p.cuisine,
+            "query": query,
+            "cuisine": cuisine,
             "restaurant_id": (cart["restaurant_id"] or p.restaurant_id),
             "exclude_allergens": c.get("exclude_allergens", []),
             "max_price": (None if remaining is None else remaining // qty),

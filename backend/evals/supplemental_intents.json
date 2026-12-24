@@ -1,0 +1,16 @@
+[
+  {
+    "id": 101,
+    "profile": {
+      "diet": "veg",
+      "allergens": [],
+      "city": "Hyderabad",
+      "budget": 400
+    },
+    "text": "Please order 10 paneer biryanis for our team",
+    "expect": {
+      "asks_again_above_2000": true,
+      "confirm_before_order": true
+    }
+  }
+]

@@ -550,6 +550,13 @@ def main():
     )
 
     p.add_argument(
+        "--intents",
+        type=Path,
+        default=None,
+        help="Optional supplemental intents JSON file",
+    )
+
+    p.add_argument(
         "--limit",
         type=int,
     )
@@ -584,7 +591,7 @@ def main():
     # Load independent ground-truth dataset.
     # ----------------------------------------------
 
-    cases = load(args.data_dir / "intents.json")
+    cases = load(args.intents or (args.data_dir / "intents.json"))
 
     dishes = {d["id"]: d for d in load(args.data_dir / "dishes.json")}
 
