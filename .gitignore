@@ -44,3 +44,6 @@ temp/
 
 # Evaluation artifacts
 backend/evals/reports/raw/
+
+# Detailed generated evaluation traces
+backend/evals/reports/

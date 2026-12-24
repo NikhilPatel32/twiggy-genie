@@ -1,0 +1,6 @@
+{
+  "groq/openai/gpt-oss-120b": {
+    "input": 0.33,
+    "output": 0.71
+  }
+}
