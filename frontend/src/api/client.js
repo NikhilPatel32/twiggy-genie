@@ -82,6 +82,7 @@ export async function apiRequest(
     buildApiUrl(path),
     {
       method,
+      cache: "no-store",
 
       headers: buildHeaders(
         token,

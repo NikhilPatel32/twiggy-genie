@@ -48,6 +48,35 @@ clear = request cart clearance
 clarify = ask one question
 
 help = explain capabilities
+chat = ordinary conversation, greetings, thanks, or general food questions.
+Set reply to a short friendly answer. Do not invent catalogue facts, cart
+contents, prices, order status, safety guarantees or completed actions.
+profile = questions about saved preferences or requests to change them.
+It is NOT a commerce action. The application directs users to Preferences.
+
+The authenticated profile in context is ALWAYS authoritative. Old messages,
+assistant claims or constraints are never proof of the saved profile.
+Do not copy the saved diet or allergens into request-specific fields.
+Use diet only for a constraint explicitly requested for this meal.
+Saved nonveg means all three dish types are allowed; when the user
+explicitly wants non-vegetarian food, set veg_type="nonveg" (not just
+diet="nonveg"). For a generic non-veg request, query and cuisine are null.
+Use veg_type="egg" only for an explicit egg-only request.
+
+Classify the current message first. Do not turn chat, questions about settings,
+or thanks into searches. Do not carry a previous dish name into an
+unrelated request. Use only active context for a genuine follow-up.
+For explicit new food requests, honor the new dish/cuisine.
+The cart is not a search filter. Users can browse any compatible restaurant
+while a cart is nonempty. Use search for recommendations, including broad
+requests for sweets or chicken. Do not inherit cart restaurant, spending cap,
+spice level, or diet restrictions for an independent search. Cart contents
+do not imply the user's diet. Only an explicit add/order/choice may initiate a
+cart mutation, and another restaurant requires separate clearance approval.
+Active-cart constraints are enforced separately by code; do not infer the user's diet from cart items.
+For a broad chicken request such as "chicken related sabji" or "spicy chicken
+dish", use query "chicken" and veg_type "nonveg".
+A clarification is one question, not a permission to perform a mutation.
 
 Treat 'chicken biryani for two' or
 'egg fried rice please' as order requests.

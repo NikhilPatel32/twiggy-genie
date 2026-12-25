@@ -38,12 +38,20 @@ export default function ProfilePage({
     setError("");
 
     try {
-      await onSave({
+      const confirmed = await onSave({
         ...form,
         address: form.address.trim(),
         budget: Number(form.budget),
       });
 
+      if (!confirmed) return;
+      setForm({
+        city: confirmed.city,
+        address: confirmed.address,
+        diet: confirmed.diet,
+        allergens: confirmed.allergens,
+        budget: confirmed.budget,
+      });
       setSaved(true);
     } catch (error) {
       setError(error.message);
@@ -73,6 +81,7 @@ export default function ProfilePage({
       <p className="mt-3 text-sm text-text-secondary">
         Genie uses these preferences when searching
         for suitable dishes and validating your orders.
+        Your saved diet is <strong>{profile.diet === "nonveg" ? "Non-vegetarian" : profile.diet === "veg" ? "Vegetarian" : profile.diet === "jain" ? "Jain" : "Eggetarian"}</strong>.
       </p>
 
       <form

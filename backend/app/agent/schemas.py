@@ -28,6 +28,8 @@ class Intent(BaseModel):
         "clear",
         "clarify",
         "help",
+        "chat",
+        "profile",
     ]
     query: str | None = Field(default=None, max_length=100)
     cuisine: str | None = Field(default=None, max_length=100)
@@ -37,6 +39,8 @@ class Intent(BaseModel):
     min_spice: int | None = Field(default=None, ge=0, le=5)
     max_spice: int | None = Field(default=None, ge=0, le=5)
     diet: Diet | None = None
+    veg_type: Literal["veg", "egg", "nonveg"] | None = None
+    reply: str | None = Field(default=None, max_length=500)
     exclude_allergens: list[str] = Field(default_factory=list, max_length=30)
     quantity: int | None = Field(default=None, ge=0, le=100)
     choice: int | None = Field(default=None, ge=1, le=3)
