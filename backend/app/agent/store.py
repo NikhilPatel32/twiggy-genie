@@ -61,6 +61,11 @@ async def read_state(uid):
     async with connection() as conn:
 
         m = await run_in_threadpool(load_memory, conn, uid)
+        def current_version():
+            return conn.execute("SELECT version FROM profiles WHERE user_id = %s", (uid,)).fetchone()
+        row = await run_in_threadpool(current_version)
+        if row and m.get("profile_version") != row[0]:
+            m = {**m, "suggestions": [], "pending": None}
 
     return {
         "history": m["history"],

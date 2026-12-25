@@ -1,7 +1,7 @@
 import logging
 import os
 
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, Field, ValidationError
@@ -178,6 +178,7 @@ def create_mcp_server() -> FastMCP:
         city: City | None = None,
         restaurant_id: RestaurantID | None = None,
         diet: Diet | None = None,
+        veg_type: Literal["veg", "egg", "nonveg"] | None = None,
         exclude_allergens: Annotated[list[str] | None, Field(max_length=30)] = None,
         max_price: Money | None = None,
         max_eta: Annotated[int | None, Field(gt=0, le=300)] = None,
@@ -192,6 +193,7 @@ def create_mcp_server() -> FastMCP:
         spice is 0-5.
 
         Diet and allergen filters can only tighten the saved profile.
+        veg_type is an optional exact dish type (veg, egg, nonveg).
         """
 
         filters = validate(
@@ -201,6 +203,7 @@ def create_mcp_server() -> FastMCP:
             city=city,
             restaurant_id=restaurant_id,
             diet=diet,
+            veg_type=veg_type,
             exclude_allergens=exclude_allergens or [],
             max_price=max_price,
             max_eta=max_eta,

@@ -77,6 +77,7 @@ class SearchInput(StrictModel):
     query: str | None = Field(default=None, max_length=100)
     restaurant_id: str | None = Field(default=None, max_length=4)
     diet: Diet | None = None
+    veg_type: Literal["veg", "egg", "nonveg"] | None = None
     exclude_allergens: list[str] = Field(default_factory=list, max_length=30)
     max_price: int | None = Field(default=None, gt=0)
     max_eta: int | None = Field(default=None, gt=0, le=300)

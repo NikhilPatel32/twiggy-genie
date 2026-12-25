@@ -32,7 +32,9 @@ ALLERGEN = (
 
 PREFIX = re.compile(
     rf"\b(?:no|without|avoid|allergic\s+to|allergy\s+to|"
-    rf"free\s+from)\s+(?:any\s+)?(?P<allergen>{ALLERGEN})\b",
+    rf"free\s+from)\s+(?:any\s+)?"
+    rf"(?P<allergens>(?:{ALLERGEN})(?:\s*(?:,?\s*(?:and|or)\s+|,\s*|&\s*)"
+    rf"(?:any\s+)?(?:{ALLERGEN}))*)\b",
     re.IGNORECASE,
 )
 
@@ -41,6 +43,19 @@ SUFFIX = re.compile(
     rf"\b(?P<allergen>{ALLERGEN})[\s-]+free\b",
     re.IGNORECASE,
 )
+
+
+ETA_PATTERN = re.compile(
+    r"\b(?:under|below|within|at\s+most|up\s+to|no\s+more\s+than|"
+    r"arrives?\s+in|delivered\s+in)\s+(?P<minutes>\d+)\s*(?:minutes?|mins?)\b",
+    re.IGNORECASE,
+)
+
+
+def explicit_eta(text: str) -> int | None:
+    limits = [int(m["minutes"]) for m in ETA_PATTERN.finditer(text)
+              if 0 < int(m["minutes"]) <= 300]
+    return min(limits) if limits else None
 
 
 def explicit_budget(text: str) -> int | None:
@@ -65,15 +80,12 @@ def explicit_budget(text: str) -> int | None:
 def explicit_allergens(text: str) -> list[str]:
     names = []
 
-    for pattern in (PREFIX, SUFFIX):
-        for match in pattern.finditer(text):
-            name = re.sub(
-                r"[\s_-]+",
-                " ",
-                match["allergen"].lower(),
-            )
+    for match in PREFIX.finditer(text):
+        for name in re.findall(rf"\b(?:{ALLERGEN})\b", match["allergens"], re.IGNORECASE):
+            names.append(re.sub(r"[\s_-]+", " ", name.lower()))
 
-            names.append(name)
+    for match in SUFFIX.finditer(text):
+        names.append(re.sub(r"[\s_-]+", " ", match["allergen"].lower()))
 
     return normalize_allergens(names)
 
@@ -88,6 +100,10 @@ def merge_text_constraints(memory: dict, text: str) -> None:
             constraints.get("max_total", cap),
             cap,
         )
+
+    eta = explicit_eta(text)
+    if eta is not None:
+        constraints["max_eta"] = min(constraints.get("max_eta", eta), eta)
 
     existing = set(
         constraints.get("exclude_allergens", [])

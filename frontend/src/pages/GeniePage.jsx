@@ -442,9 +442,20 @@ export default function GeniePage({
 
         </form>
 
-        <p className="mt-2 text-center text-[11px] text-text-secondary">
-          Orders always require your explicit approval.
-        </p>
+        <div className="mx-auto mt-2 flex max-w-3xl flex-wrap items-center justify-between gap-2">
+          <p className="text-[11px] text-text-secondary">
+            Orders always require your explicit approval.
+          </p>
+          <button
+              type="button"
+              disabled={busy}
+              className="text-xs font-semibold text-primary hover:underline disabled:opacity-50"
+              title="Start a fresh request, keeping saved preferences and allergy exclusions"
+              onClick={() => onSend("new search")}
+            >
+              New search
+          </button>
+        </div>
 
       </div>
 

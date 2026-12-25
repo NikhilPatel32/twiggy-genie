@@ -118,3 +118,95 @@ def test_generic_meal_with_explicit_constraints(
             assert not orders["orders"]
 
     run(case)
+
+
+def test_explicit_meat_search_with_nonveg_profile():
+    async def case():
+        token = await new_user(diet="nonveg", allergens=[])
+        async with session(token) as mcp:
+            result = await call(mcp, "search_restaurants", veg_type="nonveg")
+            assert result["restaurants"]
+            assert all(d["veg_type"] == "nonveg" for r in result["restaurants"] for d in r["dishes"])
+        async with session(await new_user(diet="veg")) as mcp:
+            result = await call(mcp, "search_restaurants", veg_type="nonveg")
+            assert result["restaurants"] == []
+    run(case)
+
+
+def test_existing_user_profile_change_and_chat_no_tools(monkeypatch):
+    async def planner(ctx):
+        if ctx["message"] == "Recommend veg food":
+            return Intent(action="search", diet="veg"), {"provider": "controlled"}
+        assert ctx["profile"]["diet"] == "nonveg"
+        assert not ctx["history"], ctx["history"]
+        assert "diets" not in ctx["constraints"]
+        return Intent(action="search", query="Mysore Masala Dosa", diet="veg"), {"provider": "controlled"}
+
+    install_planner(monkeypatch, planner)
+
+    async def case():
+        async with http_client(await new_user(diet="veg", allergens=[])) as http:
+            before = await turn(http, "Recommend veg food")
+            assert before["suggestions"]
+            assert all(d["veg_type"] == "veg" for d in before["suggestions"])
+
+            changed = await http.patch("/api/profile", json={"diet": "nonveg"})
+            assert changed.status_code == 200
+            assert changed.json()["diet"] == "nonveg"
+
+            # State must not show old suggestions even before the next turn.
+            assert (await http.get("/api/genie/state")).json()["suggestions"] == []
+            greeting = await turn(http, "hello")
+            assert greeting["tool_trace"] == []
+            assert greeting["model"] is None
+
+            after = await turn(http, "Non veg")
+            assert after["suggestions"]
+            assert all(d["veg_type"] == "nonveg" for d in after["suggestions"])
+            assert not (await http.get("/api/orders")).json()["orders"]
+
+    run(case)
+
+
+def test_browse_sweets_and_reverse_diet_change_with_live_cart(monkeypatch):
+    async def planner(ctx):
+        if ctx["message"].startswith("Order dosa"):
+            return Intent(action="order", query="Mysore Masala Dosa",
+                          restaurant_id="R001", diet="veg", max_total=350,
+                          min_spice=4), {}
+        # Simulate an incorrect planner copying the active cart into a search.
+        return Intent(action="clarify", question="You are Jain",
+                      query="Mysore Masala Dosa", restaurant_id="R001",
+                      diet="jain", min_spice=4, max_total=350), {}
+
+    install_planner(monkeypatch, planner)
+
+    async def case():
+        async with http_client(await new_user(diet="nonveg", allergens=[])) as http:
+            first = await turn(http, "Order dosa under 350")
+            assert first["pending"]
+            cart_before = (await http.get("/api/cart")).json()
+            sweets = await turn(http, "I want some sweets")
+            assert sweets["suggestions"]
+            assert all(d["restaurant_id"] != cart_before["restaurant_id"] for d in sweets["suggestions"])
+            assert (await http.get("/api/cart")).json()["items"] == cart_before["items"]
+            # The old preview must not be usable after a new search.
+            assert sweets["pending"] is None
+
+            for diet in ("jain", "nonveg"):
+                updated = await http.patch("/api/profile", json={"diet": diet})
+                assert updated.status_code == 200
+                assert (await http.get("/api/profile")).json()["diet"] == diet
+                result = await turn(http, "I want spicy chicken dish")
+                if diet == "jain":
+                    assert not result["suggestions"]
+                    assert "saved diet" in result["reply"]
+                else:
+                    assert result["suggestions"]
+                    assert all(d["veg_type"] == "nonveg" and d["spice_level"] >= 3 for d in result["suggestions"])
+            cart_after = (await http.get("/api/cart")).json()
+            assert cart_after["items"] == cart_before["items"]
+            assert cart_after["max_total"] == cart_before["max_total"]
+            assert not (await http.get("/api/orders")).json()["orders"]
+
+    run(case)

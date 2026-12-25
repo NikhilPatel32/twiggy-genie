@@ -501,19 +501,36 @@ export default function Workspace() {
         return;
       }
 
-      setProfile(updated);
-
-      // A profile change may invalidate the
-      // previous approval or recommendation.
-
+      // The PATCH response alone is not enough to claim a saved profile.
+      // Confirm with a fresh authenticated GET from the same backend.
       setPending(null);
       setSuggestions([]);
+
+      const confirmed = await apiRequest("/profile", { token });
+      if (!mountedRef.current) return;
+      setProfile(confirmed);
+
+      const requestedAllergens = [...value.allergens].sort().join(",");
+      const savedAllergens = [...confirmed.allergens].sort().join(",");
+      if (
+        confirmed.diet !== value.diet ||
+        confirmed.city !== value.city ||
+        confirmed.address !== value.address ||
+        confirmed.budget !== value.budget ||
+        savedAllergens !== requestedAllergens ||
+        confirmed.version !== updated.version
+      ) {
+        throw new Error(
+          "The saved profile differs from your request. Review your preferences and try saving again."
+        );
+      }
 
       try {
         await refresh();
       } catch (err) {
         handleError(err);
       }
+      return confirmed;
     } catch (err) {
       if (err.status === 401) {
         logout();

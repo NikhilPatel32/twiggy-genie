@@ -90,6 +90,8 @@ def search_restaurants(db: Session, user_id, filters: SearchInput):
                     ),
                 )
             )
+    if filters.veg_type is not None:
+        statement = statement.where(Dish.veg_type == filters.veg_type)
     if filters.max_price is not None:
         statement = statement.where(Dish.price <= filters.max_price)
     if filters.min_rating is not None:
@@ -110,7 +112,8 @@ def search_restaurants(db: Session, user_id, filters: SearchInput):
     times = travel_times({d.restaurant_id: d.restaurant for d in dishes}.values(), p)
     groups = {}
     for d in dishes:
-        v = dish_view(d, p, times[d.restaurant_id])
+        v = dish_view(d, p, times[d.restaurant_id], diet=filters.diet,
+                      exclude_allergens=filters.exclude_allergens)
         if filters.max_eta is not None and v["eta_minutes"] > filters.max_eta:
             continue
         group = groups.setdefault(
