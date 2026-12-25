@@ -20,6 +20,7 @@ from app.schemas import (
     City,
     Diet,
     SearchInput,
+    DishName,
     AddItem,
     SetItem,
     SwapItem,
@@ -186,6 +187,7 @@ def create_mcp_server() -> FastMCP:
         min_spice: Annotated[int | None, Field(ge=0, le=5)] = None,
         max_spice: Annotated[int | None, Field(ge=0, le=5)] = None,
         limit: Annotated[int, Field(ge=1, le=50)] = 10,
+        dish_names: Annotated[list[DishName] | None, Field(max_length=12)] = None,
     ) -> SearchResult:
         """
         Find open restaurants and matching dishes in the user's city.
@@ -194,10 +196,13 @@ def create_mcp_server() -> FastMCP:
 
         Diet and allergen filters can only tighten the saved profile.
         veg_type is an optional exact dish type (veg, egg, nonveg).
+        dish_names selects any of the given exact catalogue dish names or base names;
+        query, cuisine and all hard filters still apply.
         """
 
         filters = validate(
             SearchInput,
+            dish_names=dish_names or [],
             query=query,
             cuisine=cuisine,
             city=city,

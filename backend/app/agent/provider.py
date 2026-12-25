@@ -7,6 +7,7 @@ import httpx
 from langsmith import traceable, tracing_context
 
 from app.agent.schemas import Intent, ProviderUnavailable
+from app.agent.vocabulary import vocabulary_for, ground_names
 
 logger = logging.getLogger(__name__)
 
@@ -84,7 +85,30 @@ Treat 'chicken biryani for two' or
 If the request is 'something nice' or a quantity
 edit with no referenced item, clarify.
 
-Use query for dish or restaurant names, or a food category.
+Use the catalogue vocabulary in context as the source of possible dish names.
+It is not a promise of availability, ingredients, nutrition or price.
+
+For named dishes, use query with the canonical name or meaningful food tokens,
+not the entire message. Handle spelling mistakes, word order, plurals and
+Hinglish by resolving the meaning to catalogue names; do not treat the user
+phrase as a literal SQL search string. Preserve a specific named dish or
+restaurant even if it is unavailable; never substitute a different dish silently.
+For a conceptual craving or category that is not literally a dish/cuisine name
+(e.g. something crunchy to snack on, a rice-based meal, something tangy,
+something like a sandwich), use dish_names: 1–12 relevant exact base dish
+names copied from the catalogue vocabulary; leave query null. Select only
+plausible matches, combining explicit preferences, not just shared words.
+Never invent dishes, ingredients, nutrition, or allergens. If a request has no
+credible match, clarify or search for the exact requested name; never return
+unrelated alternatives. Semantic alternatives always require selection before
+a cart add; for swaps ask which specific dish to use.
+Use structured constraints for spice, diet, allergens, budget and ETA.
+Do not put these into query. Cuisine must be a real cuisine, not a meal type.
+Set task_scope to "new" for an independent search/order, even when phrased as
+a craving, fragment, or in another language; "followup" for modifying or
+continuing the active task. Keep explicit allergy exclusions across tasks.
+If previous_task is present, it contains the candidate previous context before
+a possible reset. Use it only when this is genuinely a follow-up.
 
 Use cuisine only for a real cuisine requested by the user.
 
@@ -170,6 +194,12 @@ def providers():
 
 async def plan_intent(context):
 
+    vocabulary = None
+    try:
+        vocabulary = vocabulary_for(context["profile"]["city"])
+    except (OSError, ValueError, KeyError):
+        logger.warning("Catalogue vocabulary unavailable; using conservative named search")
+    context = {**context, "catalogue_vocabulary": vocabulary}
     messages = [
         {
             "role": "system",
@@ -225,8 +255,26 @@ async def plan_intent(context):
             with tracing_context(enabled=trace):
                 result = await invoke(messages)
 
+            intent = Intent.model_validate_json(result["content"])
+            if intent.dish_names:
+                if intent.query:
+                    raise ValueError("Use either named search or semantic alternatives")
+                if vocabulary is None:
+                    raise ValueError("Semantic candidates require catalogue vocabulary")
+                intent = intent.model_copy(update={
+                    "dish_names": ground_names(intent.dish_names, vocabulary)
+                })
+            elif intent.query and vocabulary is not None:
+                # Exact recognized named dishes must not silently broaden
+                # into a different dish if the requested one is unavailable.
+                try:
+                    exact = ground_names([intent.query], vocabulary)
+                except ValueError:
+                    pass
+                else:
+                    intent = intent.model_copy(update={"dish_names": exact})
             return (
-                Intent.model_validate_json(result["content"]),
+                intent,
                 {
                     "provider": name,
                     "model": model,

@@ -1,5 +1,6 @@
 """Conversation scope is separate from authenticated profile and cart state."""
 import re
+from app.services.search_terms import base_dish_name, name_key
 
 
 NEW_TASK = re.compile(
@@ -151,7 +152,7 @@ def profile_reply(profile):
     )
 
 
-def diverse_candidates(restaurants, constraints, profile, *, old=None, quantity=1):
+def diverse_candidates(restaurants, constraints, profile, *, old=None, quantity=1, query=None):
     candidates = [
         {**d, "restaurant_name": r["name"]}
         for r in restaurants for d in r["dishes"]
@@ -159,6 +160,7 @@ def diverse_candidates(restaurants, constraints, profile, *, old=None, quantity=
         and (not constraints.get("veg_type") or d["veg_type"] == constraints["veg_type"])
     ]
     candidates.sort(key=lambda d: (
+        bool(query) and name_key(base_dish_name(d["name"])) != name_key(query),
         d["price"] * quantity > profile["budget"],
         d["eta_minutes"], -d["rating"], d["price"], d["id"],
     ))

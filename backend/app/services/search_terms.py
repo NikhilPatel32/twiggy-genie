@@ -109,3 +109,30 @@ def normalize_search_terms(
         cuisine = None
 
     return query, cuisine
+
+
+# The competition catalogue uses parenthesized size/variant labels.
+# A grounded base name matches all its variants, but not other dishes.
+def base_dish_name(value: str) -> str:
+    return re.sub(r"\s*\([^)]*\)\s*$", "", value).strip()
+
+
+def name_key(value: str) -> str:
+    return " ".join(re.findall(r"[^\W_]+", value.casefold()))
+
+
+def matches_name(query: str, name: str) -> bool:
+    """Require every complete query token, independent of word order.
+
+    Keep this conservative: no partial-token matching, arbitrary synonyms,
+    or fuzzy substitutions for specific named requests.
+    """
+    words = set(name_key(query).split())
+    return bool(words) and words <= set(name_key(name).split())
+
+
+def matches_grounded_dish(names: list[str], name: str) -> bool:
+    if not names:
+        return True
+    keys = {name_key(n) for n in names}
+    return name_key(name) in keys or name_key(base_dish_name(name)) in keys

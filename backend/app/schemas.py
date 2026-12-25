@@ -1,5 +1,7 @@
-from typing import Literal
+from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, EmailStr, field_validator
+
+DishName = Annotated[str, Field(min_length=1, max_length=200)]
 
 Diet = Literal["veg", "jain", "eggetarian", "nonveg"]
 City = Literal["Bengaluru", "Mumbai", "Delhi", "Hyderabad", "Chennai", "Pune"]
@@ -72,6 +74,7 @@ class ProfileUpdate(StrictModel):
 
 
 class SearchInput(StrictModel):
+    dish_names: list[DishName] = Field(default_factory=list, max_length=12)
     city: City | None = None
     cuisine: str | None = Field(default=None, max_length=100)
     query: str | None = Field(default=None, max_length=100)

@@ -3,7 +3,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from app.schemas import Diet, normalize_allergens
+from app.schemas import Diet, DishName, normalize_allergens
 
 
 class ChatInput(BaseModel):
@@ -31,6 +31,10 @@ class Intent(BaseModel):
         "chat",
         "profile",
     ]
+    # Independent requests reset search constraints; follow-ups retain them.
+    task_scope: Literal["new", "followup"] | None = None
+    # Catalogue-grounded semantic alternatives, not arbitrary search phrases.
+    dish_names: list[DishName] = Field(default_factory=list, max_length=12)
     query: str | None = Field(default=None, max_length=100)
     cuisine: str | None = Field(default=None, max_length=100)
     restaurant_id: str | None = Field(default=None, pattern=r"^R\d{3}$")

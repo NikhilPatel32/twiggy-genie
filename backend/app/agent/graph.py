@@ -14,7 +14,7 @@ from app.agent.schemas import (
     ProviderUnavailable,
 )
 from app.agent.constraints import merge_text_constraints
-from app.services.search_terms import normalize_search_terms
+from app.services.search_terms import normalize_search_terms, matches_grounded_dish
 from app.agent.context import (
     sync_context,
     reset_task,
@@ -255,6 +255,7 @@ class State(TypedDict, total=False):
     reply: str
     order: dict | None
     route: str
+    previous_task: dict
 
 
 # ==========================================
@@ -304,6 +305,7 @@ def build_graph(client, planner=plan_intent):
             )
             return {"route": "respond", "reply": reply, "memory": m}
 
+        previous_task = copy.deepcopy(m)
         start_task_if_needed(m, s["message"], s["cart"])
         if generic_nonveg_request(s["message"]) and m.get("task_phase") in {
             "results",
@@ -313,7 +315,7 @@ def build_graph(client, planner=plan_intent):
         }:
             reset_task(m)
 
-        return {"memory": m, "route": "interpret"}
+        return {"memory": m, "route": "interpret", "previous_task": previous_task}
 
     def respond(s):
         return {"reply": s["reply"]}
@@ -358,8 +360,31 @@ def build_graph(client, planner=plan_intent):
             "has_last_order": bool(m["last_order_id"]),
         }
 
+        previous = s.get("previous_task", m)
+        if previous.get("context_history") != m.get("context_history") or previous.get("constraints") != m.get("constraints"):
+            context["previous_task"] = {
+                "history": previous.get("context_history", [])[-8:],
+                "constraints": previous.get("constraints", {}),
+                "suggestions": [
+                    {"choice": i + 1, "name": d["name"], "restaurant": d["restaurant_name"]}
+                    for i, d in enumerate(previous.get("suggestions", []))
+                ],
+            }
         plan, usage = await planner(context)
-        broad = broad_category_request(s["message"])
+        if plan.action in {"search", "order", "clarify"}:
+            if plan.task_scope == "new":
+                reset_task(m)
+            elif plan.task_scope == "followup":
+                # Recover context if the legacy pre-classifier guessed wrong.
+                m.update(previous)
+        elif plan.action in {"choose", "quantity", "swap", "preview", "chat", "help", "profile"}:
+            # A lexical new-task guess must not erase references for other actions.
+            m.update(previous)
+
+        # Compatibility for older planners without semantic scope. Current
+        # planners resolve requests against the catalogue instead of phrase lists.
+        broad = (broad_category_request(s["message"])
+                 if plan.task_scope is None and not plan.dish_names else None)
         if broad:
             action = (
                 "order"
@@ -382,7 +407,7 @@ def build_graph(client, planner=plan_intent):
                     "exclude_allergens": [],
                 }
             )
-        elif generic_nonveg_request(s["message"]):
+        elif plan.task_scope is None and not plan.dish_names and generic_nonveg_request(s["message"]):
             # A generic meat request is already specific enough to search.
             # Unless explicitly ordering, return recommendations, not a cart mutation.
             action = (
@@ -684,6 +709,9 @@ def build_graph(client, planner=plan_intent):
             ),
         }
 
+        if p.dish_names:
+            args["dish_names"] = p.dish_names
+
         # Handle a less-spicy replacement.
         if p.less_spicy and old:
 
@@ -713,12 +741,13 @@ def build_graph(client, planner=plan_intent):
         )
 
         ranked = diverse_candidates(
-            result["restaurants"], c, profile, old=old, quantity=qty
+            result["restaurants"], c, profile, old=old, quantity=qty, query=query
         )
         return [
             d
             for d in ranked
-            if safe_dish(d, c, profile)
+            if matches_grounded_dish(p.dish_names, d["name"])
+            and safe_dish(d, c, profile)
             and (args["max_price"] is None or d["price"] <= args["max_price"])
             and (args["max_eta"] is None or d["eta_minutes"] <= args["max_eta"])
             and (args["min_spice"] is None or d["spice_level"] >= args["min_spice"])
@@ -927,6 +956,11 @@ def build_graph(client, planner=plan_intent):
                     )
                 }
 
+            if p.dish_names and not p.query:
+                m["suggestions"] = []
+                names = ", ".join(dict.fromkeys(x["name"] for x in choices))
+                return {"reply": f"Compatible replacements include {names}. Which dish should I swap to?"}
+
             if p.less_spicy:
                 c.pop("min_spice", None)
 
@@ -976,6 +1010,7 @@ def build_graph(client, planner=plan_intent):
             if not any(
                 [
                     p.query,
+                    p.dish_names,
                     p.cuisine,
                     p.restaurant_id,
                     c.get("max_total"),
@@ -1006,7 +1041,7 @@ def build_graph(client, planner=plan_intent):
             }
 
         # Search-only action does not mutate the cart.
-        if a == "search" or (
+        if a == "search" or (a == "order" and p.dish_names and not p.query) or (
             a == "order"
             and cart["restaurant_id"]
             and choices[0]["restaurant_id"] != cart["restaurant_id"]

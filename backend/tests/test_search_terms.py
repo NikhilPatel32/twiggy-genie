@@ -73,3 +73,19 @@ def test_dessert_category():
         },
         {},
     ) == ("dessert", "Desserts")
+
+
+def test_conservative_token_match_handles_order_and_punctuation():
+    from app.services.search_terms import matches_name
+    assert matches_name("chicken biryani", "Hyderabadi Biryani-Chicken (Regular)")
+    assert matches_name("fried rice", "Egg Fried Rice")
+    assert not matches_name("egg", "Veggie Bowl")
+    assert not matches_name("butter chicken", "Chicken Tikka")
+    assert not matches_name("%", "Paneer Tikka")
+
+
+def test_grounded_names_match_variants_not_other_dishes():
+    from app.services.search_terms import matches_grounded_dish
+    assert matches_grounded_dish(["Masala Dosa"], "Masala Dosa (Large)")
+    assert not matches_grounded_dish(["Masala Dosa"], "Mysore Masala Dosa")
+    assert not matches_grounded_dish(["Fish Fry"], "Chicken Fry")

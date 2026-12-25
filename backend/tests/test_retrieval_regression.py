@@ -210,3 +210,20 @@ def test_browse_sweets_and_reverse_diet_change_with_live_cart(monkeypatch):
             assert not (await http.get("/api/orders")).json()["orders"]
 
     run(case)
+
+
+def test_grounded_semantic_search_through_mcp():
+    async def case():
+        async with session(await new_user(diet="veg", allergens=["peanut"])) as mcp:
+            from app.services.search_terms import matches_grounded_dish
+            names = ["Masala Dosa", "Mysore Masala Dosa", "Idli Sambar"]
+            result = await call(mcp, "search_restaurants", dish_names=names, max_price=500)
+            assert result["restaurants"]
+            for r in result["restaurants"]:
+                for d in r["dishes"]:
+                    assert matches_grounded_dish(names, d["name"])
+                    assert d["veg_type"] == "veg" and "peanut" not in d["allergens"]
+                    assert d["price"] <= 500
+            empty = await call(mcp, "search_restaurants", dish_names=["Invented Dish"])
+            assert not empty["restaurants"]
+    run(case)

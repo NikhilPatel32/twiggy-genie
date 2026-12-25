@@ -1,4 +1,4 @@
-from sqlalchemy import select, or_
+from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 from app.errors import CommerceError
 from app.models import Restaurant, Dish
@@ -6,7 +6,8 @@ from app.schemas import SearchInput
 from app.services.auth import get_profile
 from app.services.location import travel_times
 from app.services.policy import violations
-from app.services.search_terms import dessert_category
+from app.services.search_terms import (dessert_category, matches_name,
+                                       matches_grounded_dish, name_key, base_dish_name)
 
 
 def restaurant_view(r):
@@ -62,34 +63,10 @@ def search_restaurants(db: Session, user_id, filters: SearchInput):
         .options(joinedload(Dish.restaurant))
         .where(Restaurant.city == p.city, Restaurant.is_open.is_(True))
     )
-    if filters.cuisine:
-        cuisine = "Desserts" if dessert_category(filters.cuisine) else filters.cuisine
-
-        statement = statement.where(Restaurant.cuisine.ilike(cuisine))
     if filters.restaurant_id:
         statement = statement.where(Restaurant.id == filters.restaurant_id)
-    if filters.query:
-        # Resolve known semantic food categories through
-        # structured catalogue metadata.
-        if dessert_category(filters.query):
-
-            statement = statement.where(Restaurant.cuisine == "Desserts")
-
-        else:
-            # Preserve existing lexical search for named
-            # dishes and restaurants, with wildcard escaping.
-            statement = statement.where(
-                or_(
-                    Dish.name.icontains(
-                        filters.query,
-                        autoescape=True,
-                    ),
-                    Restaurant.name.icontains(
-                        filters.query,
-                        autoescape=True,
-                    ),
-                )
-            )
+    if filters.query and dessert_category(filters.query):
+        statement = statement.where(Restaurant.cuisine == "Desserts")
     if filters.veg_type is not None:
         statement = statement.where(Dish.veg_type == filters.veg_type)
     if filters.max_price is not None:
@@ -105,7 +82,13 @@ def search_restaurants(db: Session, user_id, filters: SearchInput):
     dishes = [
         d
         for d in db.scalars(statement).all()
-        if not violations(
+        if (not filters.cuisine or name_key(d.restaurant.cuisine) ==
+            name_key("Desserts" if dessert_category(filters.cuisine) else filters.cuisine))
+        and (not filters.query or dessert_category(filters.query)
+             or matches_name(filters.query, d.name)
+             or matches_name(filters.query, d.restaurant.name))
+        and matches_grounded_dish(filters.dish_names, d.name)
+        and not violations(
             d, p, diet=filters.diet, exclude_allergens=filters.exclude_allergens
         )
     ]
@@ -124,6 +107,7 @@ def search_restaurants(db: Session, user_id, filters: SearchInput):
     # Prefer within-budget dishes, then quick delivery, higher ratings and lower price.
     def dish_key(v):
         return (
+            bool(filters.query) and name_key(base_dish_name(v["name"])) != name_key(filters.query),
             v["price"] > p.budget,
             v["eta_minutes"],
             -v["rating"],
