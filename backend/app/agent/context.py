@@ -1,6 +1,7 @@
 """Conversation scope is separate from authenticated profile and cart state."""
 import re
 from app.services.search_terms import base_dish_name, name_key
+from app.agent.constraints import PREFIX, SUFFIX
 
 
 NEW_TASK = re.compile(
@@ -89,6 +90,39 @@ def broad_category_request(text):
             result["min_spice"] = 3
         return result
     return None
+
+
+def general_discovery_request(text, *, allow_reference=False):
+    """Recognize explicit delegation of dish choice, not arbitrary food text.
+
+    The planner is still responsible for semantic interpretation. This narrow
+    full-phrase backstop recovers unambiguous browse requests from a bad plan
+    without stripping named dishes, quantities, negations or other constraints.
+    """
+    # Only remove syntactically recognized exclusions for classification;
+    # merge_text_constraints independently enforces them from the raw text.
+    value = name_key(SUFFIX.sub(" ", PREFIX.sub(" ", text)))
+    value = re.sub(r"\s+please$", "", value)
+    prefix = r"(?:(?:can|could|would) you )?(?:please )?(?:recommend|suggest|find|show)(?: me)? "
+    if allow_reference and re.fullmatch(prefix + r"(?:that|anything|something)(?: to me)?", value):
+        return {"diet": None, "veg_type": None, "followup": True}
+    # An explicit request for any available dish after an unsuccessful search.
+    if re.fullmatch(r"any (?:dish(?:es)?|food|meals?|options?) available(?: suggest (?:that|one)(?: to me)?)?", value):
+        return {"diet": None, "veg_type": None, "followup": True}
+    match = re.fullmatch(
+        prefix + r"(?:(?:from|some|any|a|an|the) )?(?:available )?"
+        r"(?:(?P<diet>vegetarian|vegtarian|veg|non veg|nonveg|jain) )?"
+        r"(?:nice |good )?(?:dish(?:es)?|food|meals?|options?|something|anything)(?: available)?",
+        value,
+    )
+    if not match:
+        return None
+    diet = match["diet"]
+    if diet in {"non veg", "nonveg"}:
+        return {"diet": None, "veg_type": "nonveg", "followup": False}
+    if diet:
+        return {"diet": "jain" if diet == "jain" else "veg", "veg_type": "veg", "followup": False}
+    return {"diet": None, "veg_type": None, "followup": False}
 
 
 def explicit_meal_diet(text):

@@ -90,6 +90,28 @@ def explicit_allergens(text: str) -> list[str]:
     return normalize_allergens(names)
 
 
+def positive_broad_allergen_request(text: str) -> list[str]:
+    """A positive request for an allergen category, not a named dish.
+
+    Full-match only: "soy stuff" after a request verb is clear; questions
+    about ingredients, explicit exclusions and mixed requests are not.
+    """
+    match = re.fullmatch(
+        rf"\s*(?:(?:can|could|may) i (?:get|have)|i (?:also )?(?:want|would like)|"
+        rf"(?:please )?(?:suggest|recommend)(?: me)?)\s+"
+        rf"(?:(?:some|any|a|an)\s+)?(?P<allergen>{ALLERGEN})"
+        rf"(?:\s+related)?(?:\s+(?:stuff|food|dish(?:es)?|meals?|options?))?"
+        rf"(?:\s+please)?[\s.!?]*",
+        text, re.IGNORECASE,
+    )
+    if not match:
+        return []
+    label = match["allergen"].lower()
+    if re.fullmatch(r"tree[\s_-]*nuts?", label):
+        label = "tree nut"
+    return normalize_allergens([label])
+
+
 def merge_text_constraints(memory: dict, text: str) -> None:
     constraints = memory["constraints"]
 

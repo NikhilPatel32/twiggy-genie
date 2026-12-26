@@ -237,3 +237,43 @@ def test_mcp_search_no_match_explains_allergen_without_leaking_dishes():
             assert "ALLERGEN_VIOLATION" in result["no_match"]["reason_codes"]
             assert "shellfish" in result["no_match"]["blocked_allergens"]
     run(case)
+
+
+def test_broad_discovery_and_soy_conflict_through_real_mcp(monkeypatch):
+    """Reproduce the reported clarification loop against the seeded DB."""
+    async def planner(ctx):
+        # Intentionally pessimistic planner, as observed in the live chats.
+        return Intent(action="clarify", question="Which dish?"), {"provider": "controlled"}
+
+    install_planner(monkeypatch, planner)
+
+    async def case():
+        async with http_client(await new_user(diet="nonveg", allergens=["soy"])) as http:
+            for message in (
+                "suggest from available dishes",
+                "suggest that to me",
+                "can you suggest me some vegtarian dishes",
+                "can I get some soy stuff",
+                "any dish available suggest that",
+                "suggest soy-free dishes",
+            ):
+                result = await turn(http, message)
+                assert result["pending"] is None and result["order"] is None
+                assert all(t["ok"] and t["name"] in {"view_cart", "search_restaurants"}
+                           for t in result["tool_trace"])
+                assert any(t["name"] == "search_restaurants" for t in result["tool_trace"])
+                if message == "can I get some soy stuff":
+                    assert result["refusal"]["blocked_allergens"] == ["soy"]
+                    assert not result["suggestions"]
+                    options = result["alternative_options"]
+                else:
+                    assert result["refusal"] is None
+                    options = result["suggestions"]
+                assert options, message
+                assert all("soy" not in d["allergens"] and d["compatible"] for d in options)
+                if "vegtarian" in message:
+                    assert all(d["veg_type"] == "veg" for d in options)
+            assert not (await http.get("/api/cart")).json()["items"]
+            assert not (await http.get("/api/orders")).json()["orders"]
+
+    run(case)

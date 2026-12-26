@@ -13,7 +13,7 @@ from app.agent.schemas import (
     ToolFailure,
     ProviderUnavailable,
 )
-from app.agent.constraints import merge_text_constraints
+from app.agent.constraints import merge_text_constraints, positive_broad_allergen_request
 from app.services.search_terms import normalize_search_terms, matches_grounded_dish
 from app.agent.vocabulary import vocabulary_for, explicit_named_dish
 from app.agent.context import (
@@ -29,6 +29,7 @@ from app.agent.context import (
     RESET,
     PROFILE_REQUEST,
     broad_category_request,
+    general_discovery_request,
 )
 
 # ==========================================
@@ -259,6 +260,8 @@ class State(TypedDict, total=False):
     previous_task: dict
     refusal: dict
     alternative_options: list
+    browse_all: bool
+    blocked_requested_allergens: list[str]
 
 
 # ==========================================
@@ -383,6 +386,25 @@ def build_graph(client, planner=plan_intent):
                 ],
             }
         plan, usage = await planner(context)
+        browse = None
+        if plan.action in {"search", "order", "clarify"}:
+            # Only recover an explicit open-ended recommendation, never
+            # an ambiguous edit or a named food/cuisine request.
+            last_user = next((entry["text"] for entry in reversed(previous.get("context_history", []))
+                              if entry["role"] == "user"), "")
+            browse = general_discovery_request(
+                s["message"], allow_reference=bool(general_discovery_request(last_user))
+            )
+            if browse:
+                scope = ("followup" if browse["followup"] or
+                         previous.get("task_phase") == "clarifying" else
+                         plan.task_scope or "new")
+                plan = plan.model_copy(update={
+                    "action": "search", "task_scope": scope, "query": None,
+                    "cuisine": None, "restaurant_id": None, "dish_names": [],
+                    "diet": browse["diet"], "veg_type": browse["veg_type"],
+                    "quantity": None, "choice": None,
+                })
         if plan.action in {"search", "order", "clarify"}:
             if plan.task_scope == "new":
                 reset_task(m)
@@ -437,7 +459,7 @@ def build_graph(client, planner=plan_intent):
                     "diet": None,
                 }
             )
-        elif plan.action in {"search", "order", "clarify"}:
+        elif not browse and plan.action in {"search", "order", "clarify"}:
             explicit_type = requested_food_type(s["message"])
             explicit_diet = explicit_meal_diet(s["message"])
             if explicit_type:
@@ -477,6 +499,22 @@ def build_graph(client, planner=plan_intent):
                         "query": None, "cuisine": None, "dish_names": [], "restaurant_id": None,
                     })
 
+            # An explicit request for an excluded ingredient category (not
+            # a named dish) can be refused even when the catalogue has no
+            # matching name. Do not infer ingredient presence from a name.
+            blocked_requested = sorted(
+                set(positive_broad_allergen_request(s["message"])) &
+                (set(profile["allergens"]) | set(m["constraints"].get("exclude_allergens", [])))
+            )
+            if blocked_requested:
+                plan = plan.model_copy(update={
+                    "action": "search", "query": None, "cuisine": None,
+                    "restaurant_id": None, "dish_names": [], "quantity": None,
+                    "diet": None, "veg_type": None,
+                })
+                return {"plan": plan, "usage": usage, "memory": m,
+                        "blocked_requested_allergens": blocked_requested}
+
             # An LLM-written allergy clarification must never offer an
             # override or invent alternative dishes. For a uniquely named
             # request only, obtain the actual compatibility result read-only.
@@ -493,7 +531,8 @@ def build_graph(client, planner=plan_intent):
                         "cuisine": None, "restaurant_id": None,
                     })
 
-        return {"plan": plan, "usage": usage, "memory": m}
+        return {"plan": plan, "usage": usage, "memory": m,
+                "browse_all": bool(browse)}
 
     # --------------------------------------
     # HELPER: Verify current cart
@@ -813,6 +852,25 @@ def build_graph(client, planner=plan_intent):
 
         a = p.action
 
+        if s.get("blocked_requested_allergens"):
+            # Read-only alternatives; never convert an allergen conflict into
+            # a selectable pending order or silently mutate the basket.
+            labels = ", ".join(x.replace("_", " ") for x in s["blocked_requested_allergens"])
+            c = merge_constraints(m, p, None)
+            cart = await client.call("view_cart")
+            alternatives = await find(p, c, cart)
+            m["suggestions"] = []
+            m["task_phase"] = "failed"
+            reply = f"Your active allergen exclusions include {labels}. I won't recommend dishes containing them."
+            if alternatives:
+                names = "; ".join(f'{d["name"]} from {d["restaurant_name"]} (₹{d["price"]} each)'
+                                  for d in alternatives)
+                reply += " Other compatible catalogue options include: " + names + "."
+            return {"memory": m, "reply": reply + " Would you like a different dish?",
+                    "alternative_options": alternatives,
+                    "refusal": {"kind": "allergen_conflict",
+                                "blocked_allergens": s["blocked_requested_allergens"]}}
+
         if a == "clarify":
             # Keep explicit request constraints across clarification turns.
             merge_constraints(m, p, None)
@@ -1056,7 +1114,7 @@ def build_graph(client, planner=plan_intent):
 
             # Missing meaningful food preferences:
             # ask one question rather than guess.
-            if not any(
+            if not s.get("browse_all") and not any(
                 [
                     p.query,
                     p.dish_names,
