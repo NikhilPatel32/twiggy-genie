@@ -6,6 +6,9 @@ Twiggy Genie lets users discover meals, compare recommendations, manage their ca
 
 ## Demo and documentation
 
+> [!IMPORTANT]
+> **Wake up the backend before opening the web app.** The backend is hosted on Render’s free tier and goes to sleep after 15 minutes of inactivity. First, open the [live backend URL](https://twiggy-genie-api-m23k.onrender.com) and wait until it responds. Then open the frontend. The first request may take a minute or longer while the service starts up.
+
 - Web app: [twiggy-genie-henna-two.vercel.app](https://twiggy-genie-henna-two.vercel.app)
 - Backend: [twiggy-genie-api-m23k.onrender.com](https://twiggy-genie-api-m23k.onrender.com)
 - OpenAPI interface: [API documentation](https://twiggy-genie-api-m23k.onrender.com/docs)
