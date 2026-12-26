@@ -2,6 +2,8 @@
 
 import re
 
+from app.schemas import normalize_allergens
+
 DESSERT_ALIASES = {
     "dessert",
     "desserts",
@@ -64,15 +66,28 @@ def normalize_search_terms(
     )
 
     def broad(value, *, is_cuisine=False):
+        # Remove only explicit exclusion phrases whose normalized allergen
+        # is already enforced. Remaining named food tokens are untouched.
+        value = normalize(value)
+        allergen_pattern = r"tree nuts?|peanuts?|shellfish|gluten|dairy|milk|eggs?|soy(?:a)?|nuts?"
 
-        words = set(normalize(value).split())
+        def strip_enforced(match):
+            labels = set(normalize_allergens([match.group("allergen")]))
+            return " " if labels <= allergens else match.group(0)
+
+        clean = re.sub(rf"\b(?:no|without|avoid|free from|allergic to)\s+(?P<allergen>{allergen_pattern})\b", strip_enforced, value)
+        clean = re.sub(rf"\b(?P<allergen>{allergen_pattern})\s+free\b", strip_enforced, clean)
+        words = set(re.findall(r"[^\W_]+", clean))
+        stripped = clean != value
+
+        if not words and stripped:
+            return True
 
         if not words or not words <= GENERIC:
 
             return False
 
-        if not is_cuisine and not words & MEALS:
-
+        if not is_cuisine and not words & (MEALS | {"veg", "vegetarian", "jain"}) and not stripped:
             return False
 
         # Only remove vegetarian descriptors when

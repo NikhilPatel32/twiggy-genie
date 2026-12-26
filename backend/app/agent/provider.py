@@ -126,8 +126,12 @@ for an explicit current spending cap, not the saved budget.
 
 Preserve the requested quantity and singular dish name.
 
-If a requested dish conflicts with an allergy, clearly explain
-the conflict and ask whether the user wants a different dish.
+For a specific named food request, even if it appears to conflict with a diet
+or allergy, emit search with the requested dish query (not an alternative or
+a free-text refusal). The backend will check actual catalogue metadata,
+explain the conflict, and suggest verified alternatives without adding them.
+Never invite an allergy override or name unverified alternatives in chat or
+clarification. If the user is genuinely ambiguous, ask a neutral question.
 
 Never claim that a customized recipe is safe without
 catalogue evidence.
@@ -282,6 +286,11 @@ async def plan_intent(context):
                 },
             )
 
+        except httpx.HTTPStatusError as exc:
+            # Do not log response bodies, credentials, or request text.
+            logger.warning("Planner %s (%s) HTTP %s%s", name, model,
+                           exc.response.status_code,
+                           " (rate limited)" if exc.response.status_code == 429 else "")
         except Exception as exc:
 
             logger.warning(

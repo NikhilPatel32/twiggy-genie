@@ -227,3 +227,13 @@ def test_grounded_semantic_search_through_mcp():
             empty = await call(mcp, "search_restaurants", dish_names=["Invented Dish"])
             assert not empty["restaurants"]
     run(case)
+
+
+def test_mcp_search_no_match_explains_allergen_without_leaking_dishes():
+    async def case():
+        async with session(await new_user(diet="nonveg", city="Chennai", allergens=["shellfish"])) as mcp:
+            result = await call(mcp, "search_restaurants", query="Prawn Curry")
+            assert not result["restaurants"]
+            assert "ALLERGEN_VIOLATION" in result["no_match"]["reason_codes"]
+            assert "shellfish" in result["no_match"]["blocked_allergens"]
+    run(case)

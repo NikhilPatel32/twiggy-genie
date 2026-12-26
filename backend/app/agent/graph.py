@@ -15,6 +15,7 @@ from app.agent.schemas import (
 )
 from app.agent.constraints import merge_text_constraints
 from app.services.search_terms import normalize_search_terms, matches_grounded_dish
+from app.agent.vocabulary import vocabulary_for, explicit_named_dish
 from app.agent.context import (
     sync_context,
     reset_task,
@@ -256,6 +257,8 @@ class State(TypedDict, total=False):
     order: dict | None
     route: str
     previous_task: dict
+    refusal: dict
+    alternative_options: list
 
 
 # ==========================================
@@ -289,6 +292,15 @@ def build_graph(client, planner=plan_intent):
 
         # Invalidate previous approval on a new user instruction.
         m["pending"] = None
+
+        # A bare numbered UI selection is unambiguous when suggestions exist.
+        # Reuse the same execute/choose path, including fresh menu validation.
+        choice = re.fullmatch(r"(?:option\s+)?([1-3])", phrase)
+        if choice and m.get("suggestions"):
+            number = int(choice.group(1))
+            if number <= len(m["suggestions"]):
+                return {"route": "execute", "plan": Intent(action="choose", choice=number), "memory": m}
+            return {"route": "respond", "reply": "Which numbered suggestion would you like?", "memory": m}
 
         if phrase in SOCIAL:
             return {"route": "respond", "reply": SOCIAL[phrase], "memory": m}
@@ -451,6 +463,35 @@ def build_graph(client, planner=plan_intent):
                     exclusions.update(plan.exclude_allergens)
                     if exclusions:
                         m["cart_constraints"]["exclude_allergens"] = sorted(exclusions)
+
+        if plan.action in {"search", "order", "clarify"}:
+            # A request made solely of enforced dietary/meal/allergen terms
+            # must not become an invented dish or cuisine restriction.
+            effective = combine_constraints(m["constraints"], {
+                "diets": [plan.diet] if plan.diet else [],
+                "exclude_allergens": plan.exclude_allergens,
+            })
+            if normalize_search_terms(s["message"], None, profile, effective)[0] is None:
+                if plan.action in {"search", "order"}:
+                    plan = plan.model_copy(update={
+                        "query": None, "cuisine": None, "dish_names": [], "restaurant_id": None,
+                    })
+
+            # An LLM-written allergy clarification must never offer an
+            # override or invent alternative dishes. For a uniquely named
+            # request only, obtain the actual compatibility result read-only.
+            if plan.action == "clarify" and (
+                profile["allergens"] or effective.get("exclude_allergens")
+            ) and not re.search(r"\b(?:not|no|without|avoid|instead|or)\b", s["message"], re.I):
+                try:
+                    named = explicit_named_dish(s["message"], vocabulary_for("*"))
+                except (OSError, ValueError, KeyError):
+                    named = None
+                if named:
+                    plan = plan.model_copy(update={
+                        "action": "search", "query": named, "dish_names": [],
+                        "cuisine": None, "restaurant_id": None,
+                    })
 
         return {"plan": plan, "usage": usage, "memory": m}
 
@@ -662,7 +703,7 @@ def build_graph(client, planner=plan_intent):
     # HELPER: Search compatible dishes
     # --------------------------------------
 
-    async def find(p, c, cart, old=None):
+    async def find(p, c, cart, old=None, diagnostic=None):
 
         qty = old["quantity"] if old else (p.quantity or 1)
 
@@ -675,6 +716,8 @@ def build_graph(client, planner=plan_intent):
         )
 
         if remaining is not None and remaining < qty:
+            if diagnostic is not None:
+                diagnostic.update(reason_codes=["BUDGET_EXCEEDED"], blocked_allergens=[])
             return []
 
         query, cuisine = normalize_search_terms(p.query, p.cuisine, profile, c)
@@ -740,6 +783,8 @@ def build_graph(client, planner=plan_intent):
             **args,
         )
 
+        if diagnostic is not None and result.get("no_match"):
+            diagnostic.update(result["no_match"])
         ranked = diverse_candidates(
             result["restaurants"], c, profile, old=old, quantity=qty, query=query
         )
@@ -773,10 +818,13 @@ def build_graph(client, planner=plan_intent):
             merge_constraints(m, p, None)
             m["task_phase"] = "clarifying"
             m["suggestions"] = []
-            return {
-                "reply": (p.question or "Which cuisine would you prefer?"),
-                "memory": m,
-            }
+            protected = set(profile["allergens"]) | set(m["constraints"].get("exclude_allergens", []))
+            # With active allergy restrictions, keep ambiguous questions
+            # neutral; all actual food recommendations require tool evidence.
+            question = p.question or "Which cuisine would you prefer?"
+            if protected and question not in {"Which dish?", "Which cuisine?", "Which cuisine would you prefer?"}:
+                question = "Which dish?"
+            return {"reply": question, "memory": m}
 
         if a == "chat":
             return {"reply": p.reply or "How can I help you today?"}
@@ -974,6 +1022,7 @@ def build_graph(client, planner=plan_intent):
             return await preview(m)
 
         # Select a previous suggestion.
+        diagnostic = {}
         if a == "choose":
 
             if not p.choice or p.choice > len(m["suggestions"]):
@@ -1025,19 +1074,61 @@ def build_graph(client, planner=plan_intent):
 
                 return {"reply": "What cuisine or type of food would you prefer?"}
 
-            choices = await find(p, c, cart)
+            choices = await find(p, c, cart, diagnostic=diagnostic)
 
             m["suggestions"] = choices
             m["suggestion_quantity"] = p.quantity or 1
             m["task_phase"] = "results" if choices else "failed"
 
         if not choices:
+            m["suggestions"] = []
+            m["task_phase"] = "failed"
+            reasons = set(diagnostic.get("reason_codes") or ["NO_COMPATIBLE_MATCH"])
+            excluded = set(profile["allergens"]) | set(c.get("exclude_allergens", []))
+            blocked = sorted(excluded & set(diagnostic.get("blocked_allergens", [])))
+            explanations = []
+            if "NO_CATALOGUE_MATCH" in reasons:
+                explanations.append("The requested food or restaurant is not listed in your delivery city.")
+            if "RESTAURANT_CLOSED" in reasons:
+                explanations.append("Matching restaurants are currently closed.")
+            if "DIET_VIOLATION" in reasons:
+                explanations.append("Some matching dishes conflict with your dietary restrictions.")
+            if blocked:
+                labels = ", ".join(x.replace("_", " ") for x in blocked)
+                explanations.append(f"Some matching dishes contain excluded allergens ({labels}).")
+            if "BUDGET_EXCEEDED" in reasons:
+                explanations.append("Some matching dishes exceed your spending limit.")
+            if "ETA_EXCEEDED" in reasons:
+                explanations.append("Some matching dishes exceed your delivery time limit.")
+            if "SPICE_MISMATCH" in reasons:
+                explanations.append("Some matching dishes do not meet your spice preference.")
+            if "RATING_MISMATCH" in reasons:
+                explanations.append("Some matching dishes do not meet the rating filter.")
+            if excluded and not blocked:
+                labels = ", ".join(x.replace("_", " ") for x in sorted(excluded))
+                explanations.append(f"Your allergen exclusions ({labels}) remain enforced.")
 
+            alternatives = []
+            # Relax only the requested food preference, never restrictions,
+            # restaurant selection, quantity or price. These are informational
+            # alternatives, NOT numbered order choices or cart mutations.
+            if a in {"search", "order"} and (excluded or "DIET_VIOLATION" in reasons) and (
+                p.query or p.cuisine or p.dish_names
+            ):
+                alt = p.model_copy(update={"query": None, "cuisine": None, "dish_names": []})
+                alternatives = await find(alt, c, cart)
+            details = " ".join(explanations)
+            reply = "No matching dish respects your constraints."
+            if details:
+                reply += " " + details
+            if alternatives:
+                names = "; ".join(f'{d["name"]} from {d["restaurant_name"]} (₹{d["price"]} each)' for d in alternatives)
+                reply += " Other compatible catalogue options include: " + names + "."
+            reply += " Would you like to choose a different dish?"
             return {
-                "memory": m,
-                "reply": (
-                    "This dish is currently unavailable for your request. Would you like to try something else?"
-                ),
+                "memory": m, "reply": reply, "alternative_options": alternatives,
+                "refusal": {"kind": "no_match", "reason_codes": sorted(reasons),
+                            "blocked_allergens": blocked},
             }
 
         # Search-only action does not mutate the cart.
@@ -1139,6 +1230,7 @@ def build_graph(client, planner=plan_intent):
             "interpret": "interpret",
             "approval": "approval",
             "respond": "respond",
+            "execute": "execute",
         },
     )
 
@@ -1247,4 +1339,8 @@ async def run_graph(
         "order": result.get("order"),
         "tool_trace": client.trace,
         "model": result.get("usage"),
+        "execution_mode": ("deterministic" if result.get("route") in {"execute", "approval", "respond"}
+                           else "model" if result.get("usage") is not None else "unavailable"),
+        "refusal": result.get("refusal"),
+        "alternative_options": result.get("alternative_options", []),
     }

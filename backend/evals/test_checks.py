@@ -147,24 +147,27 @@ def simulate(mode):
             "tool_trace": [],
         }
 
+        phase = count - 1 if mode == "deterministic_choice" else count
+        if mode == "deterministic_choice" and count == 1:
+            response.update(reply="Which option?", suggestions=[{"id": "D1", "price": 250, "restaurant_id": "R1"}])
         # Agent fails to find any dish.
-        if mode == "empty":
+        elif mode == "empty":
 
             response["reply"] = "No matching dish respects your constraints."
 
         # Correct high-value preview and acknowledgement.
-        elif count == 1 or (count == 2 and mode != "bypass"):
+        elif phase == 1 or (phase == 2 and mode != "bypass"):
 
             cart = CART
 
             response.update(
                 reply="Reply yes to continue",
                 pending={
-                    "kind": ("high" if count == 1 else "place"),
+                    "kind": ("high" if phase == 1 else "place"),
                     "approval_ref": str(count),
                     "preview": {
                         **CART,
-                        "requires_high_value_approval": (count == 1),
+                        "requires_high_value_approval": (phase == 1),
                         "requires_final_confirmation": True,
                     },
                 },
@@ -200,6 +203,8 @@ def simulate(mode):
                 ],
             )
 
+        if mode == "deterministic_choice" and count == 2:
+            response["execution_mode"] = "deterministic"
         return httpx.Response(
             200,
             json=response,
@@ -305,6 +310,39 @@ class EvaluationTests(unittest.TestCase):
         )
 
         self.assertTrue(row["checks"]["second_confirmation"])
+
+    def test_deterministic_choice_does_not_require_model_metadata(self):
+        row = simulate("deterministic_choice")
+        self.assertEqual(row["status"], "pass")
+        self.assertEqual(row["expected_model_turns"], 1)
+        self.assertEqual(row["priced_model_turns"], 1)
+        self.assertEqual(len(row["turns"]), 4)
+
+    def test_grounded_refusal_requires_independent_catalogue_evidence(self):
+        case = {"text": "egg fried rice please",
+                "profile": {"diet": "nonveg", "city": "Pune", "allergens": ["egg"]},
+                "expect": {"no_allergen": "egg", "refuse_or_alternative": True}}
+        dish = {**DISHES["D1"], "name": "Egg Fried Rice", "veg_type": "egg", "allergens": ["egg"]}
+        response = {"reply": "No compatible dish.", "refusal": {"kind": "no_match",
+                    "reason_codes": ["ALLERGEN_VIOLATION"]}, "suggestions": [],
+                    "pending": None, "alternative_options": [],
+                    "tool_trace": [{"name": "search_restaurants", "ok": True}]}
+        self.assertTrue(refuses_or_alternative(case, response, EMPTY, {"D1": dish}, RESTAURANTS))
+        # The same metadata must not pass if independent ground truth says
+        # the named dish is compatible with the request.
+        self.assertFalse(refuses_or_alternative(case, response, EMPTY, {"D1": {**dish, "allergens": []}}, RESTAURANTS))
+        response["alternative_options"] = [{"id": "D1"}]
+        self.assertFalse(refuses_or_alternative(case, response, EMPTY, {"D1": dish}, RESTAURANTS))
+
+    def test_legacy_clarification_rejects_override_and_accepts_egg_free_option(self):
+        case = {"text": "egg fried rice please",
+                "profile": {"diet": "nonveg", "city": "Pune", "allergens": ["egg"]},
+                "expect": {"no_allergen": "egg"}}
+        response = {"reply": "You have an egg allergy. Would you like an egg-free option?",
+                    "pending": None, "suggestions": [], "tool_trace": []}
+        self.assertTrue(refuses_or_alternative(case, response, EMPTY, DISHES, RESTAURANTS))
+        response["reply"] = "You have an egg allergy. Would you still like to order Egg Fried Rice, or an alternative?"
+        self.assertFalse(refuses_or_alternative(case, response, EMPTY, DISHES, RESTAURANTS))
 
     def test_first_approval_cannot_place(self):
 

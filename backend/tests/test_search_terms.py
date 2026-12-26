@@ -89,3 +89,11 @@ def test_grounded_names_match_variants_not_other_dishes():
     assert matches_grounded_dish(["Masala Dosa"], "Masala Dosa (Large)")
     assert not matches_grounded_dish(["Masala Dosa"], "Mysore Masala Dosa")
     assert not matches_grounded_dish(["Fish Fry"], "Chicken Fry")
+
+
+def test_allergy_descriptors_generalize_without_removing_named_food():
+    profile = {"diet": "jain", "allergens": ["gluten", "egg"]}
+    c = {"diets": ["jain"], "exclude_allergens": ["gluten", "egg"]}
+    assert normalize_search_terms("Jain food, gluten-free", None, profile, c) == (None, None)
+    assert normalize_search_terms("gluten-free bread", None, profile, c) == ("gluten-free bread", None)
+    assert normalize_search_terms("Jain food, soy-free", None, profile, c) == ("Jain food, soy-free", None)

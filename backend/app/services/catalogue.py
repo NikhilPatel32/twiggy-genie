@@ -61,43 +61,58 @@ def search_restaurants(db: Session, user_id, filters: SearchInput):
         select(Dish)
         .join(Restaurant)
         .options(joinedload(Dish.restaurant))
-        .where(Restaurant.city == p.city, Restaurant.is_open.is_(True))
+        .where(Restaurant.city == p.city)
     )
     if filters.restaurant_id:
         statement = statement.where(Restaurant.id == filters.restaurant_id)
-    if filters.query and dessert_category(filters.query):
-        statement = statement.where(Restaurant.cuisine == "Desserts")
-    if filters.veg_type is not None:
-        statement = statement.where(Dish.veg_type == filters.veg_type)
-    if filters.max_price is not None:
-        statement = statement.where(Dish.price <= filters.max_price)
-    if filters.min_rating is not None:
-        statement = statement.where(
-            Restaurant.rating >= filters.min_rating, Dish.rating >= filters.min_rating
-        )
-    if filters.min_spice is not None:
-        statement = statement.where(Dish.spice_level >= filters.min_spice)
-    if filters.max_spice is not None:
-        statement = statement.where(Dish.spice_level <= filters.max_spice)
-    dishes = [
-        d
-        for d in db.scalars(statement).all()
+
+    # Inspect only the city-scoped, matching catalogue rows. No incompatible
+    # dish is returned; diagnostics contain aggregate reason codes, not menus.
+    matching = [
+        d for d in db.scalars(statement).all()
         if (not filters.cuisine or name_key(d.restaurant.cuisine) ==
             name_key("Desserts" if dessert_category(filters.cuisine) else filters.cuisine))
-        and (not filters.query or dessert_category(filters.query)
-             or matches_name(filters.query, d.name)
-             or matches_name(filters.query, d.restaurant.name))
+        and (not filters.query
+             or (d.restaurant.cuisine == "Desserts" if dessert_category(filters.query)
+                 else (matches_name(filters.query, d.name)
+                       or matches_name(filters.query, d.restaurant.name))))
         and matches_grounded_dish(filters.dish_names, d.name)
-        and not violations(
-            d, p, diet=filters.diet, exclude_allergens=filters.exclude_allergens
-        )
     ]
+    opened = [d for d in matching if d.restaurant.is_open]
+    reasons = set()
+    blocked_allergens = set()
+    dishes = []
+    excluded = set(p.allergens) | set(filters.exclude_allergens)
+    if not matching:
+        reasons.add("NO_CATALOGUE_MATCH")
+    elif not opened:
+        reasons.add("RESTAURANT_CLOSED")
+    for d in opened:
+        problems = set(violations(
+            d, p, diet=filters.diet, exclude_allergens=filters.exclude_allergens
+        ))
+        if "ALLERGEN_VIOLATION" in problems:
+            blocked_allergens.update(set(d.allergens) & excluded)
+        if filters.veg_type is not None and d.veg_type != filters.veg_type:
+            problems.add("DIET_VIOLATION")
+        if filters.max_price is not None and d.price > filters.max_price:
+            problems.add("BUDGET_EXCEEDED")
+        if filters.min_rating is not None and min(d.rating, d.restaurant.rating) < filters.min_rating:
+            problems.add("RATING_MISMATCH")
+        if ((filters.min_spice is not None and d.spice_level < filters.min_spice)
+            or (filters.max_spice is not None and d.spice_level > filters.max_spice)):
+            problems.add("SPICE_MISMATCH")
+        if problems:
+            reasons.update(problems)
+        else:
+            dishes.append(d)
     times = travel_times({d.restaurant_id: d.restaurant for d in dishes}.values(), p)
     groups = {}
     for d in dishes:
         v = dish_view(d, p, times[d.restaurant_id], diet=filters.diet,
                       exclude_allergens=filters.exclude_allergens)
         if filters.max_eta is not None and v["eta_minutes"] > filters.max_eta:
+            reasons.add("ETA_EXCEEDED")
             continue
         group = groups.setdefault(
             d.restaurant_id, {**restaurant_view(d.restaurant), "dishes": []}
@@ -126,6 +141,10 @@ def search_restaurants(db: Session, user_id, filters: SearchInput):
         "restaurants": ranked[: filters.limit],
         "matching_restaurants": len(ranked),
         "location_source": p.location_source,
+        "no_match": None if ranked else {
+            "reason_codes": sorted(reasons or {"NO_COMPATIBLE_MATCH"}),
+            "blocked_allergens": sorted(blocked_allergens),
+        },
     }
 
 

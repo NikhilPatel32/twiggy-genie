@@ -18,7 +18,7 @@ def catalogue_vocabulary(data_dir: str, city: str):
         path = path / "twiggy_genie_v1"
     restaurants = json.loads((path / "restaurants.json").read_text(encoding="utf-8"))
     dishes = json.loads((path / "dishes.json").read_text(encoding="utf-8"))
-    local = {r["id"]: r for r in restaurants if r["city"] == city}
+    local = {r["id"]: r for r in restaurants if city == "*" or r["city"] == city}
     by_cuisine = {}
     for dish in dishes:
         if dish["restaurant_id"] in local:
@@ -46,3 +46,21 @@ def ground_names(names, vocabulary):
         if canonical not in result:
             result.append(canonical)
     return result
+
+
+def explicit_named_dish(message, vocabulary):
+    """Only a unique, literal catalogue name in the request, for read-only
+    verification of a possible safety conflict, never as mutation authority."""
+    words = " " + name_key(message) + " "
+    names = {name for group in vocabulary["dish_names_by_cuisine"].values() for name in group}
+    matches = sorted((name for name in names if " " + name_key(name) + " " in words),
+                     key=lambda name: (-len(name_key(name).split()), name))
+    if not matches:
+        return None
+    # Prefer a more specific name over a contained shorter one; don't guess
+    # if two independent dish names appear in the same message.
+    longest = matches[0]
+    if any(" " + name_key(name) + " " not in " " + name_key(longest) + " "
+           for name in matches[1:]):
+        return None
+    return longest

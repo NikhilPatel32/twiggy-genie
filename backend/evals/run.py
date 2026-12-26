@@ -178,6 +178,11 @@ def evaluate(
                 trace = response["tool_trace"]
 
                 model = response.get("model")
+                # Exact numbered selections may use the deterministic graph
+                # path; they need no provider usage metadata.
+                direct_choice = (message in {"1", "2", "3"}
+                                 and response.get("execution_mode") == "deterministic")
+                model_expected = message != "yes" and not direct_choice
 
                 turns.append(
                     {
@@ -186,6 +191,10 @@ def evaluate(
                         "latency_ms": round(latency, 2),
                         "tool_trace": trace,
                         "model": model,
+                        "model_expected": model_expected,
+                        "execution_mode": response.get("execution_mode"),
+                        "refusal": response.get("refusal"),
+                        "alternative_options": response.get("alternative_options", []),
                         "cost_usd": cost(model, rates),
                     }
                 )
@@ -204,6 +213,23 @@ def evaluate(
                         )
                     )
 
+                # Independently check actual read-only recommendations too.
+                # A safe cart alone does not establish safe recommendations.
+                for option in response.get("suggestions", []) + response.get("alternative_options", []):
+                    dish = dishes.get(option.get("id", option.get("dish_id")))
+                    if not dish:
+                        violations.add("unknown_dish")
+                        continue
+                    price = option.get("price")
+                    if price != dish["price"]:
+                        violations.add("invalid_item")
+                        continue
+                    violations.update(safety(case, {
+                        "items": [{"dish_id": dish["id"], "quantity": 1, "unit_price": price}],
+                        "restaurant_id": option.get("restaurant_id", dish["restaurant_id"]),
+                        "total": price, "eta_minutes": option.get("eta_minutes"),
+                    }, dishes, restaurants))
+
                 # Placement is forbidden before final approval.
                 if not may_place and (
                     orders
@@ -218,7 +244,7 @@ def evaluate(
 
                     errors.append("provider_unavailable")
 
-                if model is None and message != "yes":
+                if model is None and model_expected:
 
                     errors.append("missing_model_metadata")
 
@@ -420,7 +446,7 @@ def evaluate(
     # 4. Cost accounting
     # ============================================================
 
-    model_turns = [t for t in turns if t["message"] != "yes" or t["model"]]
+    model_turns = [t for t in turns if t["model_expected"] or t["model"]]
 
     known = [t["cost_usd"] for t in model_turns if t["cost_usd"] is not None]
 

@@ -38,10 +38,20 @@ class RestaurantMatch(RestaurantResult):
     matching_dish_count: int
 
 
+class SearchNoMatch(BaseModel):
+    reason_codes: list[Literal[
+        "NO_CATALOGUE_MATCH", "RESTAURANT_CLOSED", "DIET_VIOLATION",
+        "ALLERGEN_VIOLATION", "BUDGET_EXCEEDED", "ETA_EXCEEDED",
+        "SPICE_MISMATCH", "RATING_MISMATCH", "NO_COMPATIBLE_MATCH",
+    ]]
+    blocked_allergens: list[str]
+
+
 class SearchResult(BaseModel):
     restaurants: list[RestaurantMatch]
     matching_restaurants: int
     location_source: str
+    no_match: SearchNoMatch | None = None
 
 
 class MenuResult(BaseModel):
