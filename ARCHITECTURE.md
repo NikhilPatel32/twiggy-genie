@@ -98,6 +98,7 @@ A user profile contains city, delivery address/location, diet (veg, Jain, eggeta
 
 The MCP gateway authenticates each request and propagates the user through a request-local context variable. Tool execution uses a separate SQLAlchemy session with thread-pool dispatch for synchronous commerce logic. Transport security enables DNS-rebinding protection with host/origin allowlists. The server is stateless at the MCP transport layer, while application state persists in PostgreSQL.
 
+The evaluation token endpoint creates synthetic users from supplied evaluation profiles. Protect or disable this feature outside competition/demo environments. CORS is not a substitute for authentication.
 
 ## 4. Agent orchestration
 
@@ -140,7 +141,7 @@ Each provider uses an OpenAI-compatible chat-completions API. Missing keys are s
 
 ### Multi-turn context and idempotency
 
-The conversation is stored in PostgreSQL JSONB rather than browser-only memory. The state contains current task constraints, recommendations, recent conversation information, cart context and pending approval metadata. The cart and order records remain independently authoritative.
+The conversation is stored in PostgreSQL JSONB rather than browser-only memory. The recent display history retains the last 12 messages (up to six completed turns); the active-task dialogue passed to the planner is bounded to eight messages. The state endpoint returns recent history, suggestions and sanitized pending approval data. This is per-user bounded memory, not an unlimited archive or multi-conversation chat system. The state contains current task constraints, recommendations, recent conversation information, cart context and pending approval metadata. The cart and order records remain independently authoritative.
 
 - Independent browsing resets old query/budget/spice/ETA task details where appropriate without altering an existing cart.
 - Follow-up requests preserve the relevant task context.
@@ -176,7 +177,7 @@ flowchart LR
 2. Extract a named food query when the user explicitly requests a dish; for broader cravings, allow grounded semantic candidates in `dish_names` (at most 12).
 3. Validate candidate names against the actual catalogue vocabulary and use conservative token/name matching to handle punctuation and name variants. Do not treat an unrelated similar token as an exact dish.
 4. Normalize search categories such as dessert/sweet and broad meal requests. Strip redundant restriction words only if their corresponding hard filters are already enforced.
-5. Apply city, restaurant, diet, allergen, price, ETA, spice and other requested filters in the shared catalogue service. Restaurant descriptions are treated as data and suspicious injected descriptions are excluded.
+5. Apply city, restaurant, diet, allergen, price, ETA, spice and other requested filters in the shared catalogue service. Free-text restaurant descriptions are not exposed through the menu/search result schemas; they are not instructions to the model. Restaurants are not rejected solely because a description contains injected text.
 6. Rank eligible choices using catalogue attributes (including budget preference, ETA and rating where applicable) and present a small selection rather than adding arbitrary items.
 7. If no match exists, return diagnostic reason codes and, where appropriate, separately identified compatible alternatives. A substitution is not treated as the original named dish and requires the user's choice.
 
@@ -188,7 +189,7 @@ This design offers semantic flexibility and explainability against a small finit
 
 ### Search and eligibility
 
-The catalogue contains 120 restaurants and 3,000 dishes across six cities. Search filters by delivery city, cuisine/query and restaurant; excludes unsafe description content and closed restaurants; applies requested constraints to the result. Diet checks account for veg, egg, nonveg and Jain suitability. Allergen exclusions are normalized and intersected with dish labels.
+The catalogue contains 120 restaurants and 3,000 dishes across six cities. Search filters by delivery city, cuisine/query and restaurant; does not expose free-text restaurant descriptions and excludes closed restaurants; applies requested constraints to the result. Diet checks account for veg, egg, nonveg and Jain suitability. Allergen exclusions are normalized and intersected with dish labels.
 
 The agent enforces additional task-specific limits on options, explicit allergens, ETAs and cart plans. The backend independently validates saved diet, saved allergens, availability, city, cart spending cap and confirmation state for commerce operations. It does not rely on the agent for those invariants.
 
@@ -203,7 +204,7 @@ The agent enforces additional task-specific limits on options, explicit allergen
 
 ### ETA
 
-Location resolution uses city-centre coordinates when geocoding is disabled or for evaluation profiles. If geocoding is enabled but cannot verify a suitable address, the service returns an explicit error rather than silently inventing a location. Restaurant coordinates come from the competition dataset. Google route-matrix travel estimates are optional; otherwise Haversine distance and configured delivery speed estimate travel time. A dish ETA combines preparation and travel; cart ETA uses the maximum item preparation time plus travel. This is an estimate, not a live delivery guarantee.
+Location resolution uses city-centre coordinates when geocoding is disabled or for evaluation profiles. If geocoding is enabled but cannot verify a suitable address, the service returns an explicit error rather than silently inventing a location. Restaurant coordinates come from the competition dataset. Google route-matrix travel estimates are optional; otherwise Haversine distance and configured delivery speed estimate travel time. A dish ETA combines preparation and travel; cart ETA uses the maximum item preparation time plus travel. This is an estimate, not a live delivery guarantee. With geocoding disabled, the selected city is authoritative and the address string is not verified against that city; an inconsistent address can therefore produce an approximate ETA for the selected city. Evaluation profiles always use city-centre coordinates for reproducibility. With geocoding enabled, the resolver checks returned locality and rejects unresolved, mismatched or insufficiently specific addresses.
 
 ### Checkout and human approval
 
@@ -317,7 +318,7 @@ OpenAPI at `/docs` is the authoritative schema for REST inputs. Domain failures 
 
 ### Remote MCP contract
 
-`/mcp` uses the official Python MCP SDK, stateless Streamable HTTP, JSON structured results and bearer authentication. The tool registry exposes read tools (search_restaurants, get_menu, view_cart, track_order) and write tools (add_to_cart, preview_order, place_order, cancel_order, set_cart_quantity, swap_cart_item, clear_cart). Inputs and outputs use typed schemas and commerce exceptions become tool errors. The Genie client discovers and calls this same interface over HTTP, rather than bypassing it to call the underlying services for mutations.
+`/mcp` uses the official Python MCP SDK, stateless Streamable HTTP, JSON structured results and bearer authentication. The tool registry exposes read tools (search_restaurants, get_menu, view_cart, track_order) and write tools (add_to_cart, preview_order, place_order, cancel_order, set_cart_quantity, swap_cart_item, clear_cart). Inputs and outputs use typed schemas and commerce exceptions become tool errors. The Genie client calls this same interface over HTTP, rather than bypassing it to call the underlying services for mutations.
 
 Tool descriptions communicate approval policy to external agents; the backend enforces the token and stage prerequisites. An external client is responsible for displaying the preview and collecting actual user approval, not merely simulating a confirmation click.
 
@@ -347,7 +348,8 @@ Key trade-offs:
 - Provider quotas, fallbacks and availability affect repeatability. Unknown pricing is not treated as zero cost.
 - Evaluation results reflect the supplied 40 scenarios, not all possible real-world traffic.
 
-## 11. Bonus feature
+## 11. Bonus feature and planned voice extension
 
 **Implemented bonus: Hinglish text input.** Mixed-language requests flow through the same structured planner, semantic grounding and deterministic constraints, without creating a second commerce pipeline. Replies and tool labels need not be localized uniformly; no separate Hinglish benchmark has been measured.
 
+**Planned after this release: voice input and voice output.** The proposed feature branch should add speech-to-text before the existing text chat API and text-to-speech after the final reply. Keep visible transcripts editable, preserve text fallback, and do not automatically turn a transcription into an order approval. The existing approval controls and backend requirements must remain authoritative. Speech-provider choice, audio permissions, error recovery, speech privacy, Hinglish accuracy and E2E safety tests are future work; no voice capability is claimed in the current release.
