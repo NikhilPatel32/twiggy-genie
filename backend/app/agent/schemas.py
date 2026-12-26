@@ -31,9 +31,7 @@ class Intent(BaseModel):
         "chat",
         "profile",
     ]
-    # Independent requests reset search constraints; follow-ups retain them.
     task_scope: Literal["new", "followup"] | None = None
-    # Catalogue-grounded semantic alternatives, not arbitrary search phrases.
     dish_names: list[DishName] = Field(default_factory=list, max_length=12)
     query: str | None = Field(default=None, max_length=100)
     cuisine: str | None = Field(default=None, max_length=100)

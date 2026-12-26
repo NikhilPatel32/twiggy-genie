@@ -119,8 +119,6 @@ export default function GeniePage({
       className="flex min-h-0 flex-1 flex-col"
     >
 
-      {/* Scrollable conversation */}
-
       <div
         className="min-h-[55vh] flex-1
                    overflow-y-auto px-4 py-6
@@ -235,8 +233,6 @@ export default function GeniePage({
 
           )}
 
-          {/* Conversation history */}
-
           <div className="grid gap-6">
 
             {history.map((item, index) => (
@@ -316,8 +312,6 @@ export default function GeniePage({
 
           </div>
 
-          {/* Current execution */}
-
           {busy && (
             <div
               className="panel mt-5 p-4"
@@ -355,8 +349,6 @@ export default function GeniePage({
         </div>
 
       </div>
-
-      {/* Chat composer */}
 
       <div
         className="sticky bottom-0 border-t

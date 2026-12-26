@@ -75,9 +75,6 @@ class CommerceClient:
             raise
 
         except Exception:
-
-            # A remote mutation might already have succeeded.
-            # Do not automatically retry it.
             raise ToolFailure("TRANSPORT_UNCERTAIN") from None
 
         finally:
@@ -99,6 +96,7 @@ class LazyMCP:
     LangGraph nodes may run in different tasks. The worker lazily opens the
     SDK transport, serializes calls, and closes it from the same task.
     """
+
     def __init__(self, base, http):
         self.base = base
         self.http = http
@@ -119,7 +117,6 @@ class LazyMCP:
                         if current is None:
                             break
                         name, args, future = current
-                        # Never retry a mutation automatically.
                         result = await session.call_tool(name, args)
                         if not future.done():
                             future.set_result(result)
@@ -155,9 +152,7 @@ class LazyMCP:
 
 @asynccontextmanager
 async def open_commerce(token, emit, transport=None):
-    base = os.getenv(
-        "TWIGGY_BASE_URL", "http://127.0.0.1:8000"
-    ).rstrip("/")
+    base = os.getenv("TWIGGY_BASE_URL", "http://127.0.0.1:8000").rstrip("/")
 
     async with httpx.AsyncClient(
         headers={"Authorization": f"Bearer {token}"},
@@ -165,8 +160,6 @@ async def open_commerce(token, emit, transport=None):
         trust_env=False,
         transport=transport,
     ) as http:
-        # Read fresh authenticated context, but initialize MCP only if the
-        # selected intent actually needs a tool.
         profile_response = await http.get(base + "/api/profile")
         profile_response.raise_for_status()
         cart_response = await http.get(base + "/api/cart")
@@ -175,7 +168,9 @@ async def open_commerce(token, emit, transport=None):
         session = LazyMCP(base, http)
         try:
             yield CommerceClient(
-                session, profile_response.json(), emit,
+                session,
+                profile_response.json(),
+                emit,
                 cart_context=cart_response.json(),
             )
         except BaseException:

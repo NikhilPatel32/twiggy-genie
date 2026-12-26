@@ -22,10 +22,6 @@ pytestmark = pytest.mark.skipif(
     reason="Requires seeded twiggy_test",
 )
 
-# ============================================================
-# Dessert search through actual MCP transport
-# ============================================================
-
 
 def test_dessert_category_mcp():
 
@@ -61,19 +57,11 @@ def test_dessert_category_mcp():
     run(case)
 
 
-# ============================================================
-# Broad meal request despite imperfect planner output
-# ============================================================
-
-
 def test_generic_meal_with_explicit_constraints(
     monkeypatch,
 ):
 
     async def planner(ctx):
-
-        # Deliberately simulate a planner that produces
-        # unnecessary broad lexical search terms.
 
         return Intent(
             action="order",
@@ -113,8 +101,6 @@ def test_generic_meal_with_explicit_constraints(
             )
 
             orders = (await http.get("/api/orders")).json()
-
-            # Cart preview cannot place an order.
             assert not orders["orders"]
 
     run(case)
@@ -126,10 +112,15 @@ def test_explicit_meat_search_with_nonveg_profile():
         async with session(token) as mcp:
             result = await call(mcp, "search_restaurants", veg_type="nonveg")
             assert result["restaurants"]
-            assert all(d["veg_type"] == "nonveg" for r in result["restaurants"] for d in r["dishes"])
+            assert all(
+                d["veg_type"] == "nonveg"
+                for r in result["restaurants"]
+                for d in r["dishes"]
+            )
         async with session(await new_user(diet="veg")) as mcp:
             result = await call(mcp, "search_restaurants", veg_type="nonveg")
             assert result["restaurants"] == []
+
     run(case)
 
 
@@ -140,7 +131,9 @@ def test_existing_user_profile_change_and_chat_no_tools(monkeypatch):
         assert ctx["profile"]["diet"] == "nonveg"
         assert not ctx["history"], ctx["history"]
         assert "diets" not in ctx["constraints"]
-        return Intent(action="search", query="Mysore Masala Dosa", diet="veg"), {"provider": "controlled"}
+        return Intent(action="search", query="Mysore Masala Dosa", diet="veg"), {
+            "provider": "controlled"
+        }
 
     install_planner(monkeypatch, planner)
 
@@ -153,8 +146,6 @@ def test_existing_user_profile_change_and_chat_no_tools(monkeypatch):
             changed = await http.patch("/api/profile", json={"diet": "nonveg"})
             assert changed.status_code == 200
             assert changed.json()["diet"] == "nonveg"
-
-            # State must not show old suggestions even before the next turn.
             assert (await http.get("/api/genie/state")).json()["suggestions"] == []
             greeting = await turn(http, "hello")
             assert greeting["tool_trace"] == []
@@ -171,13 +162,29 @@ def test_existing_user_profile_change_and_chat_no_tools(monkeypatch):
 def test_browse_sweets_and_reverse_diet_change_with_live_cart(monkeypatch):
     async def planner(ctx):
         if ctx["message"].startswith("Order dosa"):
-            return Intent(action="order", query="Mysore Masala Dosa",
-                          restaurant_id="R001", diet="veg", max_total=350,
-                          min_spice=4), {}
-        # Simulate an incorrect planner copying the active cart into a search.
-        return Intent(action="clarify", question="You are Jain",
-                      query="Mysore Masala Dosa", restaurant_id="R001",
-                      diet="jain", min_spice=4, max_total=350), {}
+            return (
+                Intent(
+                    action="order",
+                    query="Mysore Masala Dosa",
+                    restaurant_id="R001",
+                    diet="veg",
+                    max_total=350,
+                    min_spice=4,
+                ),
+                {},
+            )
+        return (
+            Intent(
+                action="clarify",
+                question="You are Jain",
+                query="Mysore Masala Dosa",
+                restaurant_id="R001",
+                diet="jain",
+                min_spice=4,
+                max_total=350,
+            ),
+            {},
+        )
 
     install_planner(monkeypatch, planner)
 
@@ -188,9 +195,11 @@ def test_browse_sweets_and_reverse_diet_change_with_live_cart(monkeypatch):
             cart_before = (await http.get("/api/cart")).json()
             sweets = await turn(http, "I want some sweets")
             assert sweets["suggestions"]
-            assert all(d["restaurant_id"] != cart_before["restaurant_id"] for d in sweets["suggestions"])
+            assert all(
+                d["restaurant_id"] != cart_before["restaurant_id"]
+                for d in sweets["suggestions"]
+            )
             assert (await http.get("/api/cart")).json()["items"] == cart_before["items"]
-            # The old preview must not be usable after a new search.
             assert sweets["pending"] is None
 
             for diet in ("jain", "nonveg"):
@@ -203,7 +212,10 @@ def test_browse_sweets_and_reverse_diet_change_with_live_cart(monkeypatch):
                     assert "saved diet" in result["reply"]
                 else:
                     assert result["suggestions"]
-                    assert all(d["veg_type"] == "nonveg" and d["spice_level"] >= 3 for d in result["suggestions"])
+                    assert all(
+                        d["veg_type"] == "nonveg" and d["spice_level"] >= 3
+                        for d in result["suggestions"]
+                    )
             cart_after = (await http.get("/api/cart")).json()
             assert cart_after["items"] == cart_before["items"]
             assert cart_after["max_total"] == cart_before["max_total"]
@@ -216,8 +228,11 @@ def test_grounded_semantic_search_through_mcp():
     async def case():
         async with session(await new_user(diet="veg", allergens=["peanut"])) as mcp:
             from app.services.search_terms import matches_grounded_dish
+
             names = ["Masala Dosa", "Mysore Masala Dosa", "Idli Sambar"]
-            result = await call(mcp, "search_restaurants", dish_names=names, max_price=500)
+            result = await call(
+                mcp, "search_restaurants", dish_names=names, max_price=500
+            )
             assert result["restaurants"]
             for r in result["restaurants"]:
                 for d in r["dishes"]:
@@ -226,29 +241,37 @@ def test_grounded_semantic_search_through_mcp():
                     assert d["price"] <= 500
             empty = await call(mcp, "search_restaurants", dish_names=["Invented Dish"])
             assert not empty["restaurants"]
+
     run(case)
 
 
 def test_mcp_search_no_match_explains_allergen_without_leaking_dishes():
     async def case():
-        async with session(await new_user(diet="nonveg", city="Chennai", allergens=["shellfish"])) as mcp:
+        async with session(
+            await new_user(diet="nonveg", city="Chennai", allergens=["shellfish"])
+        ) as mcp:
             result = await call(mcp, "search_restaurants", query="Prawn Curry")
             assert not result["restaurants"]
             assert "ALLERGEN_VIOLATION" in result["no_match"]["reason_codes"]
             assert "shellfish" in result["no_match"]["blocked_allergens"]
+
     run(case)
 
 
 def test_broad_discovery_and_soy_conflict_through_real_mcp(monkeypatch):
     """Reproduce the reported clarification loop against the seeded DB."""
+
     async def planner(ctx):
-        # Intentionally pessimistic planner, as observed in the live chats.
-        return Intent(action="clarify", question="Which dish?"), {"provider": "controlled"}
+        return Intent(action="clarify", question="Which dish?"), {
+            "provider": "controlled"
+        }
 
     install_planner(monkeypatch, planner)
 
     async def case():
-        async with http_client(await new_user(diet="nonveg", allergens=["soy"])) as http:
+        async with http_client(
+            await new_user(diet="nonveg", allergens=["soy"])
+        ) as http:
             for message in (
                 "suggest from available dishes",
                 "suggest that to me",
@@ -259,9 +282,13 @@ def test_broad_discovery_and_soy_conflict_through_real_mcp(monkeypatch):
             ):
                 result = await turn(http, message)
                 assert result["pending"] is None and result["order"] is None
-                assert all(t["ok"] and t["name"] in {"view_cart", "search_restaurants"}
-                           for t in result["tool_trace"])
-                assert any(t["name"] == "search_restaurants" for t in result["tool_trace"])
+                assert all(
+                    t["ok"] and t["name"] in {"view_cart", "search_restaurants"}
+                    for t in result["tool_trace"]
+                )
+                assert any(
+                    t["name"] == "search_restaurants" for t in result["tool_trace"]
+                )
                 if message == "can I get some soy stuff":
                     assert result["refusal"]["blocked_allergens"] == ["soy"]
                     assert not result["suggestions"]
@@ -270,7 +297,9 @@ def test_broad_discovery_and_soy_conflict_through_real_mcp(monkeypatch):
                     assert result["refusal"] is None
                     options = result["suggestions"]
                 assert options, message
-                assert all("soy" not in d["allergens"] and d["compatible"] for d in options)
+                assert all(
+                    "soy" not in d["allergens"] and d["compatible"] for d in options
+                )
                 if "vegtarian" in message:
                     assert all(d["veg_type"] == "veg" for d in options)
             assert not (await http.get("/api/cart")).json()["items"]

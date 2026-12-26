@@ -3,6 +3,7 @@
 This is not inventory or availability. The MCP search always checks the live
 database, authentication, city, open status, diet, allergens and every cap.
 """
+
 import json
 import os
 from functools import lru_cache
@@ -25,7 +26,9 @@ def catalogue_vocabulary(data_dir: str, city: str):
             cuisine = local[dish["restaurant_id"]]["cuisine"]
             by_cuisine.setdefault(cuisine, set()).add(base_dish_name(dish["name"]))
     return {
-        "dish_names_by_cuisine": {c: sorted(names) for c, names in sorted(by_cuisine.items())},
+        "dish_names_by_cuisine": {
+            c: sorted(names) for c, names in sorted(by_cuisine.items())
+        },
         "restaurant_names": sorted(r["name"] for r in local.values()),
     }
 
@@ -37,7 +40,11 @@ def vocabulary_for(city):
 
 def ground_names(names, vocabulary):
     """Validate every proposed match, rather than dropping unknown names."""
-    known = {name_key(n): n for group in vocabulary["dish_names_by_cuisine"].values() for n in group}
+    known = {
+        name_key(n): n
+        for group in vocabulary["dish_names_by_cuisine"].values()
+        for n in group
+    }
     result = []
     for name in names:
         canonical = known.get(name_key(name))
@@ -52,15 +59,19 @@ def explicit_named_dish(message, vocabulary):
     """Only a unique, literal catalogue name in the request, for read-only
     verification of a possible safety conflict, never as mutation authority."""
     words = " " + name_key(message) + " "
-    names = {name for group in vocabulary["dish_names_by_cuisine"].values() for name in group}
-    matches = sorted((name for name in names if " " + name_key(name) + " " in words),
-                     key=lambda name: (-len(name_key(name).split()), name))
+    names = {
+        name for group in vocabulary["dish_names_by_cuisine"].values() for name in group
+    }
+    matches = sorted(
+        (name for name in names if " " + name_key(name) + " " in words),
+        key=lambda name: (-len(name_key(name).split()), name),
+    )
     if not matches:
         return None
-    # Prefer a more specific name over a contained shorter one; don't guess
-    # if two independent dish names appear in the same message.
     longest = matches[0]
-    if any(" " + name_key(name) + " " not in " " + name_key(longest) + " "
-           for name in matches[1:]):
+    if any(
+        " " + name_key(name) + " " not in " " + name_key(longest) + " "
+        for name in matches[1:]
+    ):
         return None
     return longest

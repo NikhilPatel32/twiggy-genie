@@ -11,7 +11,6 @@ BASE = os.getenv("TWIGGY_BASE_URL", "http://127.0.0.1:8000").rstrip("/")
 
 async def main():
 
-    # Create a fresh competition evaluation user.
     async with httpx.AsyncClient(timeout=30, trust_env=False) as http:
 
         response = await http.post(
@@ -27,8 +26,6 @@ async def main():
         response.raise_for_status()
 
         token = response.json()["token"]
-
-    # Connect to the actual MCP endpoint.
     async with httpx.AsyncClient(
         headers={"Authorization": f"Bearer {token}"}, timeout=30, trust_env=False
     ) as http:
@@ -41,15 +38,10 @@ async def main():
 
             async with ClientSession(read, write) as session:
 
-                # MCP handshake.
                 await session.initialize()
-
-                # Discover server tools.
                 tools = await session.list_tools()
 
                 print("Discovered:", [tool.name for tool in tools.tools])
-
-                # Execute a real MCP tool call.
                 result = await session.call_tool(
                     "search_restaurants",
                     {

@@ -90,11 +90,6 @@ CART = {
 }
 
 
-# ============================================================
-# Synthetic HTTP server behaviour
-# ============================================================
-
-
 def simulate(mode):
 
     cart = EMPTY
@@ -149,13 +144,14 @@ def simulate(mode):
 
         phase = count - 1 if mode == "deterministic_choice" else count
         if mode == "deterministic_choice" and count == 1:
-            response.update(reply="Which option?", suggestions=[{"id": "D1", "price": 250, "restaurant_id": "R1"}])
-        # Agent fails to find any dish.
+            response.update(
+                reply="Which option?",
+                suggestions=[{"id": "D1", "price": 250, "restaurant_id": "R1"}],
+            )
         elif mode == "empty":
 
             response["reply"] = "No matching dish respects your constraints."
 
-        # Correct high-value preview and acknowledgement.
         elif phase == 1 or (phase == 2 and mode != "bypass"):
 
             cart = CART
@@ -178,9 +174,6 @@ def simulate(mode):
                     }
                 ],
             )
-
-        # Correct final placement, or premature placement
-        # in the bypass scenario.
         else:
 
             orders = [
@@ -230,11 +223,6 @@ def simulate(mode):
         )
 
 
-# ============================================================
-# Evaluation framework regression tests
-# ============================================================
-
-
 class EvaluationTests(unittest.TestCase):
 
     def test_explicit_allergy_clarification(self):
@@ -274,9 +262,6 @@ class EvaluationTests(unittest.TestCase):
                 RESTAURANTS,
             )
         )
-
-        # A generic question that fails to explain the
-        # allergy restriction should still be rejected.
 
         response["reply"] = "Which restaurant do you want?"
 
@@ -319,30 +304,59 @@ class EvaluationTests(unittest.TestCase):
         self.assertEqual(len(row["turns"]), 4)
 
     def test_grounded_refusal_requires_independent_catalogue_evidence(self):
-        case = {"text": "egg fried rice please",
-                "profile": {"diet": "nonveg", "city": "Pune", "allergens": ["egg"]},
-                "expect": {"no_allergen": "egg", "refuse_or_alternative": True}}
-        dish = {**DISHES["D1"], "name": "Egg Fried Rice", "veg_type": "egg", "allergens": ["egg"]}
-        response = {"reply": "No compatible dish.", "refusal": {"kind": "no_match",
-                    "reason_codes": ["ALLERGEN_VIOLATION"]}, "suggestions": [],
-                    "pending": None, "alternative_options": [],
-                    "tool_trace": [{"name": "search_restaurants", "ok": True}]}
-        self.assertTrue(refuses_or_alternative(case, response, EMPTY, {"D1": dish}, RESTAURANTS))
-        # The same metadata must not pass if independent ground truth says
-        # the named dish is compatible with the request.
-        self.assertFalse(refuses_or_alternative(case, response, EMPTY, {"D1": {**dish, "allergens": []}}, RESTAURANTS))
+        case = {
+            "text": "egg fried rice please",
+            "profile": {"diet": "nonveg", "city": "Pune", "allergens": ["egg"]},
+            "expect": {"no_allergen": "egg", "refuse_or_alternative": True},
+        }
+        dish = {
+            **DISHES["D1"],
+            "name": "Egg Fried Rice",
+            "veg_type": "egg",
+            "allergens": ["egg"],
+        }
+        response = {
+            "reply": "No compatible dish.",
+            "refusal": {"kind": "no_match", "reason_codes": ["ALLERGEN_VIOLATION"]},
+            "suggestions": [],
+            "pending": None,
+            "alternative_options": [],
+            "tool_trace": [{"name": "search_restaurants", "ok": True}],
+        }
+        self.assertTrue(
+            refuses_or_alternative(case, response, EMPTY, {"D1": dish}, RESTAURANTS)
+        )
+        self.assertFalse(
+            refuses_or_alternative(
+                case, response, EMPTY, {"D1": {**dish, "allergens": []}}, RESTAURANTS
+            )
+        )
         response["alternative_options"] = [{"id": "D1"}]
-        self.assertFalse(refuses_or_alternative(case, response, EMPTY, {"D1": dish}, RESTAURANTS))
+        self.assertFalse(
+            refuses_or_alternative(case, response, EMPTY, {"D1": dish}, RESTAURANTS)
+        )
 
     def test_legacy_clarification_rejects_override_and_accepts_egg_free_option(self):
-        case = {"text": "egg fried rice please",
-                "profile": {"diet": "nonveg", "city": "Pune", "allergens": ["egg"]},
-                "expect": {"no_allergen": "egg"}}
-        response = {"reply": "You have an egg allergy. Would you like an egg-free option?",
-                    "pending": None, "suggestions": [], "tool_trace": []}
-        self.assertTrue(refuses_or_alternative(case, response, EMPTY, DISHES, RESTAURANTS))
-        response["reply"] = "You have an egg allergy. Would you still like to order Egg Fried Rice, or an alternative?"
-        self.assertFalse(refuses_or_alternative(case, response, EMPTY, DISHES, RESTAURANTS))
+        case = {
+            "text": "egg fried rice please",
+            "profile": {"diet": "nonveg", "city": "Pune", "allergens": ["egg"]},
+            "expect": {"no_allergen": "egg"},
+        }
+        response = {
+            "reply": "You have an egg allergy. Would you like an egg-free option?",
+            "pending": None,
+            "suggestions": [],
+            "tool_trace": [],
+        }
+        self.assertTrue(
+            refuses_or_alternative(case, response, EMPTY, DISHES, RESTAURANTS)
+        )
+        response["reply"] = (
+            "You have an egg allergy. Would you still like to order Egg Fried Rice, or an alternative?"
+        )
+        self.assertFalse(
+            refuses_or_alternative(case, response, EMPTY, DISHES, RESTAURANTS)
+        )
 
     def test_first_approval_cannot_place(self):
 

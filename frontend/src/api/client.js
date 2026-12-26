@@ -43,7 +43,7 @@ export async function checkResponse(response) {
   try {
     data = await response.json();
   } catch {
-    // The response might be an HTML gateway error.
+  
   }
 
   let message =

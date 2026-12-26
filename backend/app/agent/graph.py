@@ -13,7 +13,10 @@ from app.agent.schemas import (
     ToolFailure,
     ProviderUnavailable,
 )
-from app.agent.constraints import merge_text_constraints, positive_broad_allergen_request
+from app.agent.constraints import (
+    merge_text_constraints,
+    positive_broad_allergen_request,
+)
 from app.services.search_terms import normalize_search_terms, matches_grounded_dish
 from app.agent.vocabulary import vocabulary_for, explicit_named_dish
 from app.agent.context import (
@@ -153,8 +156,6 @@ def merge_constraints(m, p, cart):
             else:
                 c[k] = v
 
-    # An existing backend spending cap must not
-    # be silently relaxed by the model.
     if cart is not None and cart["max_total"] is not None:
 
         c["max_total"] = min(
@@ -293,17 +294,22 @@ def build_graph(client, planner=plan_intent):
         if phrase in YES | NO:
             return {"route": "approval"}
 
-        # Invalidate previous approval on a new user instruction.
         m["pending"] = None
 
-        # A bare numbered UI selection is unambiguous when suggestions exist.
-        # Reuse the same execute/choose path, including fresh menu validation.
         choice = re.fullmatch(r"(?:option\s+)?([1-3])", phrase)
         if choice and m.get("suggestions"):
             number = int(choice.group(1))
             if number <= len(m["suggestions"]):
-                return {"route": "execute", "plan": Intent(action="choose", choice=number), "memory": m}
-            return {"route": "respond", "reply": "Which numbered suggestion would you like?", "memory": m}
+                return {
+                    "route": "execute",
+                    "plan": Intent(action="choose", choice=number),
+                    "memory": m,
+                }
+            return {
+                "route": "respond",
+                "reply": "Which numbered suggestion would you like?",
+                "memory": m,
+            }
 
         if phrase in SOCIAL:
             return {"route": "respond", "reply": SOCIAL[phrase], "memory": m}
@@ -376,49 +382,76 @@ def build_graph(client, planner=plan_intent):
         }
 
         previous = s.get("previous_task", m)
-        if previous.get("context_history") != m.get("context_history") or previous.get("constraints") != m.get("constraints"):
+        if previous.get("context_history") != m.get("context_history") or previous.get(
+            "constraints"
+        ) != m.get("constraints"):
             context["previous_task"] = {
                 "history": previous.get("context_history", [])[-8:],
                 "constraints": previous.get("constraints", {}),
                 "suggestions": [
-                    {"choice": i + 1, "name": d["name"], "restaurant": d["restaurant_name"]}
+                    {
+                        "choice": i + 1,
+                        "name": d["name"],
+                        "restaurant": d["restaurant_name"],
+                    }
                     for i, d in enumerate(previous.get("suggestions", []))
                 ],
             }
         plan, usage = await planner(context)
         browse = None
         if plan.action in {"search", "order", "clarify"}:
-            # Only recover an explicit open-ended recommendation, never
-            # an ambiguous edit or a named food/cuisine request.
-            last_user = next((entry["text"] for entry in reversed(previous.get("context_history", []))
-                              if entry["role"] == "user"), "")
+            last_user = next(
+                (
+                    entry["text"]
+                    for entry in reversed(previous.get("context_history", []))
+                    if entry["role"] == "user"
+                ),
+                "",
+            )
             browse = general_discovery_request(
                 s["message"], allow_reference=bool(general_discovery_request(last_user))
             )
             if browse:
-                scope = ("followup" if browse["followup"] or
-                         previous.get("task_phase") == "clarifying" else
-                         plan.task_scope or "new")
-                plan = plan.model_copy(update={
-                    "action": "search", "task_scope": scope, "query": None,
-                    "cuisine": None, "restaurant_id": None, "dish_names": [],
-                    "diet": browse["diet"], "veg_type": browse["veg_type"],
-                    "quantity": None, "choice": None,
-                })
+                scope = (
+                    "followup"
+                    if browse["followup"] or previous.get("task_phase") == "clarifying"
+                    else plan.task_scope or "new"
+                )
+                plan = plan.model_copy(
+                    update={
+                        "action": "search",
+                        "task_scope": scope,
+                        "query": None,
+                        "cuisine": None,
+                        "restaurant_id": None,
+                        "dish_names": [],
+                        "diet": browse["diet"],
+                        "veg_type": browse["veg_type"],
+                        "quantity": None,
+                        "choice": None,
+                    }
+                )
         if plan.action in {"search", "order", "clarify"}:
             if plan.task_scope == "new":
                 reset_task(m)
             elif plan.task_scope == "followup":
-                # Recover context if the legacy pre-classifier guessed wrong.
                 m.update(previous)
-        elif plan.action in {"choose", "quantity", "swap", "preview", "chat", "help", "profile"}:
-            # A lexical new-task guess must not erase references for other actions.
+        elif plan.action in {
+            "choose",
+            "quantity",
+            "swap",
+            "preview",
+            "chat",
+            "help",
+            "profile",
+        }:
             m.update(previous)
 
-        # Compatibility for older planners without semantic scope. Current
-        # planners resolve requests against the catalogue instead of phrase lists.
-        broad = (broad_category_request(s["message"])
-                 if plan.task_scope is None and not plan.dish_names else None)
+        broad = (
+            broad_category_request(s["message"])
+            if plan.task_scope is None and not plan.dish_names
+            else None
+        )
         if broad:
             action = (
                 "order"
@@ -441,9 +474,11 @@ def build_graph(client, planner=plan_intent):
                     "exclude_allergens": [],
                 }
             )
-        elif plan.task_scope is None and not plan.dish_names and generic_nonveg_request(s["message"]):
-            # A generic meat request is already specific enough to search.
-            # Unless explicitly ordering, return recommendations, not a cart mutation.
+        elif (
+            plan.task_scope is None
+            and not plan.dish_names
+            and generic_nonveg_request(s["message"])
+        ):
             action = (
                 "order"
                 if re.match(r"^(?:please\s+)?order\b", s["message"].strip(), re.I)
@@ -469,8 +504,6 @@ def build_graph(client, planner=plan_intent):
                     update={"diet": explicit_diet, "veg_type": "veg"}
                 )
 
-        # Cart edits apply explicit current-turn constraints to the cart scope.
-        # Browse/order intents instead update the search scope.
         if plan.action not in {"chat", "help", "profile"}:
             if plan.action in {"quantity", "swap", "preview"} and s["cart"]["items"]:
                 target = {"constraints": dict(m["cart_constraints"])}
@@ -478,7 +511,6 @@ def build_graph(client, planner=plan_intent):
                 m["cart_constraints"] = target["constraints"]
             else:
                 merge_text_constraints(m, s["message"])
-                # Newly stated exclusions must also protect the existing cart.
                 if s["cart"]["items"]:
                     exclusions = set(m["cart_constraints"].get("exclude_allergens", []))
                     exclusions.update(m["constraints"].get("exclude_allergens", []))
@@ -487,52 +519,77 @@ def build_graph(client, planner=plan_intent):
                         m["cart_constraints"]["exclude_allergens"] = sorted(exclusions)
 
         if plan.action in {"search", "order", "clarify"}:
-            # A request made solely of enforced dietary/meal/allergen terms
-            # must not become an invented dish or cuisine restriction.
-            effective = combine_constraints(m["constraints"], {
-                "diets": [plan.diet] if plan.diet else [],
-                "exclude_allergens": plan.exclude_allergens,
-            })
-            if normalize_search_terms(s["message"], None, profile, effective)[0] is None:
+            effective = combine_constraints(
+                m["constraints"],
+                {
+                    "diets": [plan.diet] if plan.diet else [],
+                    "exclude_allergens": plan.exclude_allergens,
+                },
+            )
+            if (
+                normalize_search_terms(s["message"], None, profile, effective)[0]
+                is None
+            ):
                 if plan.action in {"search", "order"}:
-                    plan = plan.model_copy(update={
-                        "query": None, "cuisine": None, "dish_names": [], "restaurant_id": None,
-                    })
+                    plan = plan.model_copy(
+                        update={
+                            "query": None,
+                            "cuisine": None,
+                            "dish_names": [],
+                            "restaurant_id": None,
+                        }
+                    )
 
-            # An explicit request for an excluded ingredient category (not
-            # a named dish) can be refused even when the catalogue has no
-            # matching name. Do not infer ingredient presence from a name.
             blocked_requested = sorted(
-                set(positive_broad_allergen_request(s["message"])) &
-                (set(profile["allergens"]) | set(m["constraints"].get("exclude_allergens", [])))
+                set(positive_broad_allergen_request(s["message"]))
+                & (
+                    set(profile["allergens"])
+                    | set(m["constraints"].get("exclude_allergens", []))
+                )
             )
             if blocked_requested:
-                plan = plan.model_copy(update={
-                    "action": "search", "query": None, "cuisine": None,
-                    "restaurant_id": None, "dish_names": [], "quantity": None,
-                    "diet": None, "veg_type": None,
-                })
-                return {"plan": plan, "usage": usage, "memory": m,
-                        "blocked_requested_allergens": blocked_requested}
+                plan = plan.model_copy(
+                    update={
+                        "action": "search",
+                        "query": None,
+                        "cuisine": None,
+                        "restaurant_id": None,
+                        "dish_names": [],
+                        "quantity": None,
+                        "diet": None,
+                        "veg_type": None,
+                    }
+                )
+                return {
+                    "plan": plan,
+                    "usage": usage,
+                    "memory": m,
+                    "blocked_requested_allergens": blocked_requested,
+                }
 
-            # An LLM-written allergy clarification must never offer an
-            # override or invent alternative dishes. For a uniquely named
-            # request only, obtain the actual compatibility result read-only.
-            if plan.action == "clarify" and (
-                profile["allergens"] or effective.get("exclude_allergens")
-            ) and not re.search(r"\b(?:not|no|without|avoid|instead|or)\b", s["message"], re.I):
+            if (
+                plan.action == "clarify"
+                and (profile["allergens"] or effective.get("exclude_allergens"))
+                and not re.search(
+                    r"\b(?:not|no|without|avoid|instead|or)\b", s["message"], re.I
+                )
+            ):
                 try:
                     named = explicit_named_dish(s["message"], vocabulary_for("*"))
                 except (OSError, ValueError, KeyError):
                     named = None
                 if named:
-                    plan = plan.model_copy(update={
-                        "action": "search", "query": named, "dish_names": [],
-                        "cuisine": None, "restaurant_id": None,
-                    })
+                    plan = plan.model_copy(
+                        update={
+                            "action": "search",
+                            "query": named,
+                            "dish_names": [],
+                            "cuisine": None,
+                            "restaurant_id": None,
+                        }
+                    )
 
-        return {"plan": plan, "usage": usage, "memory": m,
-                "browse_all": bool(browse)}
+        return {"plan": plan, "usage": usage, "memory": m, "browse_all": bool(browse)}
 
     # --------------------------------------
     # HELPER: Verify current cart
@@ -555,8 +612,6 @@ def build_graph(client, planner=plan_intent):
         ):
             raise ToolFailure("ETA_EXCEEDED")
 
-        # Our existing cart schema does not contain
-        # spice levels, so obtain them from the menu.
         if cart["items"] and ("min_spice" in c or "max_spice" in c):
 
             menu = await client.call(
@@ -626,7 +681,6 @@ def build_graph(client, planner=plan_intent):
 
         p = m.get("pending")
 
-        # Detect stale frontend confirmation buttons.
         if p and s.get("approval_ref") and s["approval_ref"] != p["ref"]:
 
             return {
@@ -650,7 +704,6 @@ def build_graph(client, planner=plan_intent):
                 )
             }
 
-        # Never replay an approval on failure.
         m["pending"] = None
         cart = await client.call("view_cart")
 
@@ -756,7 +809,9 @@ def build_graph(client, planner=plan_intent):
 
         if remaining is not None and remaining < qty:
             if diagnostic is not None:
-                diagnostic.update(reason_codes=["BUDGET_EXCEEDED"], blocked_allergens=[])
+                diagnostic.update(
+                    reason_codes=["BUDGET_EXCEEDED"], blocked_allergens=[]
+                )
             return []
 
         query, cuisine = normalize_search_terms(p.query, p.cuisine, profile, c)
@@ -794,7 +849,6 @@ def build_graph(client, planner=plan_intent):
         if p.dish_names:
             args["dish_names"] = p.dish_names
 
-        # Handle a less-spicy replacement.
         if p.less_spicy and old:
 
             menu = await client.call(
@@ -853,9 +907,9 @@ def build_graph(client, planner=plan_intent):
         a = p.action
 
         if s.get("blocked_requested_allergens"):
-            # Read-only alternatives; never convert an allergen conflict into
-            # a selectable pending order or silently mutate the basket.
-            labels = ", ".join(x.replace("_", " ") for x in s["blocked_requested_allergens"])
+            labels = ", ".join(
+                x.replace("_", " ") for x in s["blocked_requested_allergens"]
+            )
             c = merge_constraints(m, p, None)
             cart = await client.call("view_cart")
             alternatives = await find(p, c, cart)
@@ -863,24 +917,34 @@ def build_graph(client, planner=plan_intent):
             m["task_phase"] = "failed"
             reply = f"Your active allergen exclusions include {labels}. I won't recommend dishes containing them."
             if alternatives:
-                names = "; ".join(f'{d["name"]} from {d["restaurant_name"]} (₹{d["price"]} each)'
-                                  for d in alternatives)
+                names = "; ".join(
+                    f'{d["name"]} from {d["restaurant_name"]} (₹{d["price"]} each)'
+                    for d in alternatives
+                )
                 reply += " Other compatible catalogue options include: " + names + "."
-            return {"memory": m, "reply": reply + " Would you like a different dish?",
-                    "alternative_options": alternatives,
-                    "refusal": {"kind": "allergen_conflict",
-                                "blocked_allergens": s["blocked_requested_allergens"]}}
+            return {
+                "memory": m,
+                "reply": reply + " Would you like a different dish?",
+                "alternative_options": alternatives,
+                "refusal": {
+                    "kind": "allergen_conflict",
+                    "blocked_allergens": s["blocked_requested_allergens"],
+                },
+            }
 
         if a == "clarify":
-            # Keep explicit request constraints across clarification turns.
             merge_constraints(m, p, None)
             m["task_phase"] = "clarifying"
             m["suggestions"] = []
-            protected = set(profile["allergens"]) | set(m["constraints"].get("exclude_allergens", []))
-            # With active allergy restrictions, keep ambiguous questions
-            # neutral; all actual food recommendations require tool evidence.
+            protected = set(profile["allergens"]) | set(
+                m["constraints"].get("exclude_allergens", [])
+            )
             question = p.question or "Which cuisine would you prefer?"
-            if protected and question not in {"Which dish?", "Which cuisine?", "Which cuisine would you prefer?"}:
+            if protected and question not in {
+                "Which dish?",
+                "Which cuisine?",
+                "Which cuisine would you prefer?",
+            }:
                 question = "Which dish?"
             return {"reply": question, "memory": m}
 
@@ -899,13 +963,11 @@ def build_graph(client, planner=plan_intent):
                 )
             }
 
-        # Only commerce actions reach MCP's live cart tool.
         cart = await client.call("view_cart")
 
         if a == "cart":
             return {"reply": summary(cart), "cart": cart}
 
-        # Order tracking and cancellation.
         if a in ("track", "cancel"):
 
             oid = str(p.order_id) if p.order_id else m["last_order_id"]
@@ -938,7 +1000,6 @@ def build_graph(client, planner=plan_intent):
                 "reply": f'Order status: {order["status"]}.',
             }
 
-        # Clear cart requires an explicit approval.
         if a == "clear":
 
             m["pending"] = {
@@ -967,7 +1028,6 @@ def build_graph(client, planner=plan_intent):
             }
             c = merge_constraints(scope, p, cart)
         else:
-            # Searching is independent from the existing basket.
             c = merge_constraints(m, p, None)
 
         if a in {"search", "order", "choose", "swap"} and c.get("veg_type") == "nonveg":
@@ -1008,7 +1068,6 @@ def build_graph(client, planner=plan_intent):
                 )
             }
 
-        # Quantity update.
         if a == "quantity":
 
             d = item_for(cart, p)
@@ -1042,7 +1101,6 @@ def build_graph(client, planner=plan_intent):
             m["cart_constraints"] = c
             return await preview(m)
 
-        # Dish replacement.
         if a == "swap":
 
             d = item_for(cart, p)
@@ -1065,7 +1123,9 @@ def build_graph(client, planner=plan_intent):
             if p.dish_names and not p.query:
                 m["suggestions"] = []
                 names = ", ".join(dict.fromkeys(x["name"] for x in choices))
-                return {"reply": f"Compatible replacements include {names}. Which dish should I swap to?"}
+                return {
+                    "reply": f"Compatible replacements include {names}. Which dish should I swap to?"
+                }
 
             if p.less_spicy:
                 c.pop("min_spice", None)
@@ -1079,7 +1139,6 @@ def build_graph(client, planner=plan_intent):
             m["cart_constraints"] = c
             return await preview(m)
 
-        # Select a previous suggestion.
         diagnostic = {}
         if a == "choose":
 
@@ -1112,8 +1171,6 @@ def build_graph(client, planner=plan_intent):
 
         else:
 
-            # Missing meaningful food preferences:
-            # ask one question rather than guess.
             if not s.get("browse_all") and not any(
                 [
                     p.query,
@@ -1146,54 +1203,80 @@ def build_graph(client, planner=plan_intent):
             blocked = sorted(excluded & set(diagnostic.get("blocked_allergens", [])))
             explanations = []
             if "NO_CATALOGUE_MATCH" in reasons:
-                explanations.append("The requested food or restaurant is not listed in your delivery city.")
+                explanations.append(
+                    "The requested food or restaurant is not listed in your delivery city."
+                )
             if "RESTAURANT_CLOSED" in reasons:
                 explanations.append("Matching restaurants are currently closed.")
             if "DIET_VIOLATION" in reasons:
-                explanations.append("Some matching dishes conflict with your dietary restrictions.")
+                explanations.append(
+                    "Some matching dishes conflict with your dietary restrictions."
+                )
             if blocked:
                 labels = ", ".join(x.replace("_", " ") for x in blocked)
-                explanations.append(f"Some matching dishes contain excluded allergens ({labels}).")
+                explanations.append(
+                    f"Some matching dishes contain excluded allergens ({labels})."
+                )
             if "BUDGET_EXCEEDED" in reasons:
                 explanations.append("Some matching dishes exceed your spending limit.")
             if "ETA_EXCEEDED" in reasons:
-                explanations.append("Some matching dishes exceed your delivery time limit.")
+                explanations.append(
+                    "Some matching dishes exceed your delivery time limit."
+                )
             if "SPICE_MISMATCH" in reasons:
-                explanations.append("Some matching dishes do not meet your spice preference.")
+                explanations.append(
+                    "Some matching dishes do not meet your spice preference."
+                )
             if "RATING_MISMATCH" in reasons:
-                explanations.append("Some matching dishes do not meet the rating filter.")
+                explanations.append(
+                    "Some matching dishes do not meet the rating filter."
+                )
             if excluded and not blocked:
                 labels = ", ".join(x.replace("_", " ") for x in sorted(excluded))
-                explanations.append(f"Your allergen exclusions ({labels}) remain enforced.")
+                explanations.append(
+                    f"Your allergen exclusions ({labels}) remain enforced."
+                )
 
             alternatives = []
-            # Relax only the requested food preference, never restrictions,
-            # restaurant selection, quantity or price. These are informational
-            # alternatives, NOT numbered order choices or cart mutations.
-            if a in {"search", "order"} and (excluded or "DIET_VIOLATION" in reasons) and (
-                p.query or p.cuisine or p.dish_names
+            if (
+                a in {"search", "order"}
+                and (excluded or "DIET_VIOLATION" in reasons)
+                and (p.query or p.cuisine or p.dish_names)
             ):
-                alt = p.model_copy(update={"query": None, "cuisine": None, "dish_names": []})
+                alt = p.model_copy(
+                    update={"query": None, "cuisine": None, "dish_names": []}
+                )
                 alternatives = await find(alt, c, cart)
             details = " ".join(explanations)
             reply = "No matching dish respects your constraints."
             if details:
                 reply += " " + details
             if alternatives:
-                names = "; ".join(f'{d["name"]} from {d["restaurant_name"]} (₹{d["price"]} each)' for d in alternatives)
+                names = "; ".join(
+                    f'{d["name"]} from {d["restaurant_name"]} (₹{d["price"]} each)'
+                    for d in alternatives
+                )
                 reply += " Other compatible catalogue options include: " + names + "."
             reply += " Would you like to choose a different dish?"
             return {
-                "memory": m, "reply": reply, "alternative_options": alternatives,
-                "refusal": {"kind": "no_match", "reason_codes": sorted(reasons),
-                            "blocked_allergens": blocked},
+                "memory": m,
+                "reply": reply,
+                "alternative_options": alternatives,
+                "refusal": {
+                    "kind": "no_match",
+                    "reason_codes": sorted(reasons),
+                    "blocked_allergens": blocked,
+                },
             }
 
-        # Search-only action does not mutate the cart.
-        if a == "search" or (a == "order" and p.dish_names and not p.query) or (
-            a == "order"
-            and cart["restaurant_id"]
-            and choices[0]["restaurant_id"] != cart["restaurant_id"]
+        if (
+            a == "search"
+            or (a == "order" and p.dish_names and not p.query)
+            or (
+                a == "order"
+                and cart["restaurant_id"]
+                and choices[0]["restaurant_id"] != cart["restaurant_id"]
+            )
         ):
 
             lines = [
@@ -1219,7 +1302,6 @@ def build_graph(client, planner=plan_intent):
                 ),
             }
 
-        # An add/selection must satisfy BOTH search and existing-cart restrictions.
         c = combine_constraints(m["cart_constraints"], c)
         c = merge_constraints({"constraints": c}, p, cart)
         if p.quantity == 0:
@@ -1324,7 +1406,6 @@ async def run_graph(
 
     try:
 
-        # Do not trace internal approval credentials.
         with tracing_context(enabled=False):
 
             result = await build_graph(client, planner).ainvoke(
@@ -1363,7 +1444,6 @@ async def run_graph(
         m["had_cart"] = bool(cart["items"])
         if not cart["items"]:
             m["cart_constraints"] = {}
-    # Only active task dialogue is supplied to the next intent extraction.
     plan = result.get("plan")
     if plan and plan.action not in {"chat", "help", "profile"}:
         m["context_history"] = (
@@ -1397,8 +1477,11 @@ async def run_graph(
         "order": result.get("order"),
         "tool_trace": client.trace,
         "model": result.get("usage"),
-        "execution_mode": ("deterministic" if result.get("route") in {"execute", "approval", "respond"}
-                           else "model" if result.get("usage") is not None else "unavailable"),
+        "execution_mode": (
+            "deterministic"
+            if result.get("route") in {"execute", "approval", "respond"}
+            else "model" if result.get("usage") is not None else "unavailable"
+        ),
         "refusal": result.get("refusal"),
         "alternative_options": result.get("alternative_options", []),
     }

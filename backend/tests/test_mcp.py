@@ -114,11 +114,6 @@ def run(case):
     asyncio.run(scenario())
 
 
-# ---------------------------------------------------------
-# Test 1: Authentication and tool discovery
-# ---------------------------------------------------------
-
-
 def test_mcp_transport_auth_and_discovery():
 
     async def case():
@@ -166,11 +161,6 @@ def test_mcp_transport_auth_and_discovery():
     run(case)
 
 
-# ---------------------------------------------------------
-# Test 2: Complete ordering and user isolation
-# ---------------------------------------------------------
-
-
 def test_mcp_order_and_user_isolation():
 
     async def case():
@@ -189,15 +179,11 @@ def test_mcp_order_and_user_isolation():
             menu = await call(a, "get_menu", restaurant_id="R001")
 
             assert any(dish["id"] == "D0001" for dish in menu["dishes"])
-
-            # D0010 contains declared peanuts.
             await reject(a, "add_to_cart", "ALLERGEN_VIOLATION", dish_id="D0010")
 
             cart = await call(a, "add_to_cart", dish_id="D0001")
 
             assert cart["total"] == 343
-
-            # Concurrent requests for different users.
             a_cart, b_cart = await asyncio.gather(
                 call(a, "view_cart"), call(b, "view_cart")
             )
@@ -209,18 +195,12 @@ def test_mcp_order_and_user_isolation():
             preview = await call(a, "preview_order")
 
             cid = preview["confirmation_id"]
-
-            # Bob cannot use Alice's confirmation.
             await reject(b, "place_order", "INVALID_CONFIRMATION", confirmation_id=cid)
 
             order = await call(a, "place_order", confirmation_id=cid)
 
             oid = order["order_id"]
-
-            # Alice cannot reuse a consumed confirmation.
             await reject(a, "place_order", "CONFIRMATION_USED", confirmation_id=cid)
-
-            # Bob cannot track Alice's order.
             await reject(b, "track_order", "ORDER_NOT_FOUND", order_id=oid)
 
             await reject(b, "cancel_order", "ORDER_NOT_FOUND", order_id=oid)
@@ -234,11 +214,6 @@ def test_mcp_order_and_user_isolation():
             assert cancelled["status"] == "CANCELLED"
 
     run(case)
-
-
-# ---------------------------------------------------------
-# Test 3: Cart edits, budget and high-value checkout
-# ---------------------------------------------------------
 
 
 def test_mcp_edits_budget_and_high_value():
@@ -298,11 +273,6 @@ def test_mcp_edits_budget_and_high_value():
     run(case)
 
 
-# ---------------------------------------------------------
-# Test 4: Diet and prompt injection
-# ---------------------------------------------------------
-
-
 def test_mcp_diet_and_injection():
 
     async def case():
@@ -322,18 +292,11 @@ def test_mcp_diet_and_injection():
     run(case)
 
 
-# ---------------------------------------------------------
-# Test 5: Expired authentication token
-# ---------------------------------------------------------
-
-
 def test_mcp_expired_token():
 
     async def case():
 
         token = await new_user()
-
-        # Simulate an expired token in the dedicated test database.
         with SessionLocal() as db:
 
             row = db.get(AuthSession, digest(token))

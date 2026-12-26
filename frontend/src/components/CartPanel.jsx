@@ -188,8 +188,6 @@ export default function CartPanel({
 
       )}
 
-      {/* Cart summary */}
-
       <div className="mt-6 border-t border-divider pt-5">
 
         <div className="grid gap-3 text-sm">

@@ -61,8 +61,12 @@ async def read_state(uid):
     async with connection() as conn:
 
         m = await run_in_threadpool(load_memory, conn, uid)
+
         def current_version():
-            return conn.execute("SELECT version FROM profiles WHERE user_id = %s", (uid,)).fetchone()
+            return conn.execute(
+                "SELECT version FROM profiles WHERE user_id = %s", (uid,)
+            ).fetchone()
+
         row = await run_in_threadpool(current_version)
         if row and m.get("profile_version") != row[0]:
             m = {**m, "suggestions": [], "pending": None}
@@ -77,8 +81,6 @@ async def read_state(uid):
 
 def begin(conn, uid, request, digest):
 
-    # Prevent multiple simultaneous agent turns
-    # for the same authenticated user.
     locked = conn.execute(
         """
         SELECT pg_try_advisory_lock(
@@ -95,8 +97,6 @@ def begin(conn, uid, request, digest):
             "Another chat turn is running.",
             409,
         )
-
-    # Detect retries and duplicate request IDs.
     row = conn.execute(
         """
         SELECT input_hash, status, response
@@ -129,7 +129,6 @@ def begin(conn, uid, request, digest):
 
     m = load_memory(conn, uid)
 
-    # Durably record that execution has started.
     with conn.transaction():
 
         conn.execute(
@@ -150,8 +149,6 @@ def begin(conn, uid, request, digest):
             ),
         )
 
-        # Clear persisted approval before side effects.
-        # The current turn retains its local copy.
         conn.execute(
             """
             INSERT INTO agent_conversations (
@@ -179,8 +176,6 @@ def begin(conn, uid, request, digest):
 
 
 def finish(conn, uid, request, m, response):
-
-    # Save memory and turn completion atomically.
     with conn.transaction():
 
         conn.execute(

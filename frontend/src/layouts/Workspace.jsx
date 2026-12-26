@@ -67,14 +67,10 @@ export default function Workspace() {
   const [suggestions, setSuggestions] = useState([]);
   const [pending, setPending] = useState(null);
 
-  // UI state.
-
   const [trace, setTrace] = useState([]);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-
-  // Mutable references for concurrent operations.
 
   const runningRef = useRef(false);
   const mountedRef = useRef(false);
@@ -106,10 +102,6 @@ export default function Workspace() {
     },
     [logout]
   );
-
-  // =========================================
-  // Server state synchronization
-  // =========================================
 
   const refresh = useCallback(
     async ({
@@ -153,8 +145,6 @@ export default function Workspace() {
         profileData,
       ] = await Promise.all(requests);
 
-      // Do not apply stale or unmounted responses.
-
       if (
         !mountedRef.current ||
         generation !== generationRef.current
@@ -190,10 +180,6 @@ export default function Workspace() {
     },
     [token]
   );
-
-  // =========================================
-  // Initialization and background polling
-  // =========================================
 
   useEffect(() => {
     mountedRef.current = true;
@@ -257,10 +243,6 @@ export default function Workspace() {
     };
   }, [refresh, handleError]);
 
-  // =========================================
-  // Conversational Genie turn
-  // =========================================
-
   async function sendMessage(
     rawMessage,
     explicitPending = null
@@ -277,8 +259,6 @@ export default function Workspace() {
 
     const approval = explicitPending || pending;
 
-    // Don't accept a stale button from an old preview.
-
     if (
       explicitPending &&
       explicitPending.approval_ref !==
@@ -291,9 +271,6 @@ export default function Workspace() {
 
       return;
     }
-
-    // Affirmative checkout actions require a visible
-    // pending approval in the frontend.
 
     if (isAffirmative(message)) {
       if (!approval) {
@@ -323,8 +300,6 @@ export default function Workspace() {
       approval
     );
 
-    // Prevent overlapping mutations and invalidate
-    // any background reads that are still running.
 
     runningRef.current = true;
 
@@ -346,7 +321,6 @@ export default function Workspace() {
       },
     ]);
 
-    // Each turn owns its current tool-call trace.
 
     const currentTrace = [];
 
@@ -450,9 +424,6 @@ export default function Workspace() {
       if (mountedRef.current) {
         setTrace([]);
 
-        // Reconcile with authoritative server state.
-        // On an uncertain turn also reload conversation.
-
         try {
           await refresh({
             conversation: !finalReceived,
@@ -468,10 +439,6 @@ export default function Workspace() {
       runningRef.current = false;
     }
   }
-
-  // =========================================
-  // Profile updates
-  // =========================================
 
   async function saveProfile(value) {
     if (runningRef.current) {
@@ -501,8 +468,6 @@ export default function Workspace() {
         return;
       }
 
-      // The PATCH response alone is not enough to claim a saved profile.
-      // Confirm with a fresh authenticated GET from the same backend.
       setPending(null);
       setSuggestions([]);
 
@@ -546,9 +511,6 @@ export default function Workspace() {
     }
   }
 
-  // =========================================
-  // Manual synchronization
-  // =========================================
 
   async function manualRefresh() {
     if (runningRef.current) {
@@ -566,10 +528,6 @@ export default function Workspace() {
       handleError(err);
     }
   }
-
-  // =========================================
-  // Initial loading and connection errors
-  // =========================================
 
   if (loading) {
     return (
@@ -628,9 +586,6 @@ export default function Workspace() {
     );
   }
 
-  // =========================================
-  // Shared page properties
-  // =========================================
 
   const cartProps = {
     cart,
@@ -664,18 +619,12 @@ export default function Workspace() {
     },
   ];
 
-  // =========================================
-  // Application layout
-  // =========================================
-
   return (
     <div
       className="min-h-dvh lg:grid lg:h-dvh
                  lg:grid-cols-[220px_minmax(0,1fr)_310px]
                  xl:grid-cols-[240px_minmax(0,1fr)_350px]"
     >
-
-      {/* Left navigation sidebar */}
 
       <nav
         className="flex flex-col gap-4
@@ -743,8 +692,6 @@ export default function Workspace() {
 
         </div>
 
-        {/* Saved profile summary */}
-
         <div className="hidden lg:mt-auto lg:block">
 
           <div className="panel p-4">
@@ -802,8 +749,6 @@ export default function Workspace() {
         </div>
 
       </nav>
-
-      {/* Main workspace */}
 
       <main className="flex min-w-0 flex-col lg:h-dvh lg:min-h-0">
 
@@ -950,7 +895,6 @@ export default function Workspace() {
 
       </main>
 
-      {/* Persistent desktop cart */}
 
       <div
         className="hidden border-l border-divider

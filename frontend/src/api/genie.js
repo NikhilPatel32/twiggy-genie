@@ -5,9 +5,6 @@ import {
 } from "./client.js";
 
 
-// =========================================
-// Approval messages
-// =========================================
 
 const YES_ANSWERS = new Set([
   "yes",
@@ -30,10 +27,6 @@ const NO_ANSWERS = new Set([
 ]);
 
 
-// =========================================
-// Message normalization
-// =========================================
-
 export function normalizeMessage(message) {
   return message
     .trim()
@@ -49,10 +42,6 @@ export function isAffirmative(message) {
   );
 }
 
-
-// =========================================
-// Chat request construction
-// =========================================
 
 export function createChatRequest(
   message,
@@ -79,10 +68,6 @@ export function createChatRequest(
 }
 
 
-// =========================================
-// Confirmation validation
-// =========================================
-
 export function isPreviewExpired(pending) {
   const expiresAt = pending?.preview?.expires_at;
 
@@ -106,10 +91,6 @@ export function isPreviewStale(pending, cart) {
   return version !== cart.cart_version;
 }
 
-
-// =========================================
-// Server-Sent Events parser
-// =========================================
 
 export async function consumeSSE(
   stream,
@@ -143,7 +124,6 @@ export async function consumeSSE(
       }
     }
 
-    // Ignore heartbeat comments.
     if (dataLines.length === 0) {
       return;
     }
@@ -214,10 +194,6 @@ export async function consumeSSE(
   }
 }
 
-
-// =========================================
-// Streaming Genie API
-// =========================================
 
 export async function streamGenieChat(
   token,

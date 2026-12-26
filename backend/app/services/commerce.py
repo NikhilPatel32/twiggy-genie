@@ -95,7 +95,6 @@ def cart_snapshot(db, cart, profile, *, travel=True):
     if rows and travel:
         restaurant = rows[0].Dish.restaurant
         minutes, source = travel_times([restaurant], profile)[restaurant.id]
-        # Parallel kitchen preparation assumption; never add every dish's prep time.
         eta = max(d.prep_minutes for _, d in rows) + minutes
     return {
         "cart_id": str(cart.id),
@@ -123,8 +122,6 @@ def view_cart(db, user_id):
 
 def validate_cart(db, cart, profile, *, lock_catalogue=False):
     if lock_catalogue and cart.restaurant_id:
-        # Catalogue updates (including re-seeding) must wait while checkout validates.
-        # Lock in restaurant -> dish ID order, then refresh the ORM identity map.
         db.scalar(
             select(Restaurant)
             .where(Restaurant.id == cart.restaurant_id)
@@ -374,7 +371,6 @@ def order_view(db, order):
 def place_order(db, user_id, confirmation_id):
     lock_user(db, user_id)
     profile, cart = get_profile(db, user_id), get_cart(db, user_id)
-    # Check ownership / expiry even when the cart is now empty after successful checkout.
     initial_total = sum(i.quantity * i.unit_price for i, _ in cart_rows(db, cart))
     c = validate_confirmation(db, confirmation_id, cart, profile, initial_total)
     rows, total = validate_cart(db, cart, profile, lock_catalogue=True)
@@ -417,7 +413,7 @@ def place_order(db, user_id, confirmation_id):
     cart.version += 1
     db.flush()
     result = order_view(db, order)
-    db.commit()  # order, items, history, confirmation and cart cleared atomically
+    db.commit()
     return result
 
 

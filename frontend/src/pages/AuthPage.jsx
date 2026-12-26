@@ -98,8 +98,6 @@ export default function AuthPage({
                  lg:gap-8"
     >
 
-      {/* Brand panel */}
-
       <section
         className="relative flex min-h-[320px]
                    flex-col justify-between
@@ -171,7 +169,6 @@ export default function AuthPage({
 
       </section>
 
-      {/* Authentication form */}
 
       <section
         className="mx-auto flex w-full max-w-md

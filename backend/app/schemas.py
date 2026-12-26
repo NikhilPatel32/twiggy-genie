@@ -22,7 +22,6 @@ def normalize_allergens(values: list[str]) -> list[str]:
     result = set()
     for value in values:
         v = value.strip().lower()
-        # Ambiguous "nuts" conservatively excludes peanuts and tree nuts.
         if v == "nuts":
             result.update({"peanut", "tree_nut"})
             continue

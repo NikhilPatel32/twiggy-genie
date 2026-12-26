@@ -211,7 +211,9 @@ async def plan_intent(context):
     try:
         vocabulary = vocabulary_for(context["profile"]["city"])
     except (OSError, ValueError, KeyError):
-        logger.warning("Catalogue vocabulary unavailable; using conservative named search")
+        logger.warning(
+            "Catalogue vocabulary unavailable; using conservative named search"
+        )
     context = {**context, "catalogue_vocabulary": vocabulary}
     messages = [
         {
@@ -232,7 +234,6 @@ async def plan_intent(context):
 
     for name, base, key, model in providers():
 
-        # Credentials stay outside traced arguments.
         @traceable(
             name=f"Genie intent ({name})",
             run_type="llm",
@@ -274,12 +275,10 @@ async def plan_intent(context):
                     raise ValueError("Use either named search or semantic alternatives")
                 if vocabulary is None:
                     raise ValueError("Semantic candidates require catalogue vocabulary")
-                intent = intent.model_copy(update={
-                    "dish_names": ground_names(intent.dish_names, vocabulary)
-                })
+                intent = intent.model_copy(
+                    update={"dish_names": ground_names(intent.dish_names, vocabulary)}
+                )
             elif intent.query and vocabulary is not None:
-                # Exact recognized named dishes must not silently broaden
-                # into a different dish if the requested one is unavailable.
                 try:
                     exact = ground_names([intent.query], vocabulary)
                 except ValueError:
@@ -296,10 +295,13 @@ async def plan_intent(context):
             )
 
         except httpx.HTTPStatusError as exc:
-            # Do not log response bodies, credentials, or request text.
-            logger.warning("Planner %s (%s) HTTP %s%s", name, model,
-                           exc.response.status_code,
-                           " (rate limited)" if exc.response.status_code == 429 else "")
+            logger.warning(
+                "Planner %s (%s) HTTP %s%s",
+                name,
+                model,
+                exc.response.status_code,
+                " (rate limited)" if exc.response.status_code == 429 else "",
+            )
         except Exception as exc:
 
             logger.warning(

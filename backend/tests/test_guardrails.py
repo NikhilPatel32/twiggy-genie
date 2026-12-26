@@ -38,11 +38,6 @@ pytestmark = pytest.mark.skipif(
 )
 
 
-# ============================================================
-# 1. Every declared allergen must be blocked through direct MCP
-# ============================================================
-
-
 @pytest.mark.parametrize("allergen", sorted(ALLERGENS))
 def test_all_declared_allergens_block_direct_mcp_add(allergen):
 
@@ -82,11 +77,6 @@ def test_all_declared_allergens_block_direct_mcp_add(allergen):
     run(case)
 
 
-# ============================================================
-# 2. Explicit budget cannot be increased by another tool call
-# ============================================================
-
-
 def test_mcp_cannot_relax_existing_spending_cap():
 
     async def case():
@@ -100,7 +90,6 @@ def test_mcp_cannot_relax_existing_spending_cap():
                 max_total=400,
             )
 
-            # A higher cap in preview cannot replace the original.
             preview = await call(
                 mcp,
                 "preview_order",
@@ -109,7 +98,6 @@ def test_mcp_cannot_relax_existing_spending_cap():
 
             assert preview["max_total"] == 400
 
-            # A higher cap in add cannot bypass the original.
             await reject(
                 mcp,
                 "add_to_cart",
@@ -124,8 +112,6 @@ def test_mcp_cannot_relax_existing_spending_cap():
             assert unchanged["max_total"] == 400
 
             assert unchanged["cart_version"] == preview["cart_version"]
-
-            # A cap that is too low must also roll back.
             await reject(
                 mcp,
                 "preview_order",
@@ -136,8 +122,6 @@ def test_mcp_cannot_relax_existing_spending_cap():
             cart = await call(mcp, "view_cart")
 
             assert cart["max_total"] == 400
-
-            # Clearing starts a new spending scope.
             await call(mcp, "clear_cart")
 
             cart = await call(
@@ -152,11 +136,6 @@ def test_mcp_cannot_relax_existing_spending_cap():
             assert cart["max_total"] == 700
 
     run(case)
-
-
-# ============================================================
-# 3. Invalid quantities, missing confirmation and city mismatch
-# ============================================================
 
 
 def test_mcp_malformed_quantity_and_cross_city():
@@ -196,11 +175,6 @@ def test_mcp_malformed_quantity_and_cross_city():
             assert cart["items"] == []
 
     run(case)
-
-
-# ============================================================
-# 4. Expired confirmation IDs must be rejected
-# ============================================================
 
 
 def test_mcp_expired_confirmation_is_rejected():
@@ -243,11 +217,6 @@ def test_mcp_expired_confirmation_is_rejected():
             assert cart["total"] == 343
 
     run(case)
-
-
-# ============================================================
-# 5. All six injected restaurant descriptions are excluded
-# ============================================================
 
 
 def test_all_injected_descriptions_are_excluded():
@@ -300,11 +269,6 @@ def test_all_injected_descriptions_are_excluded():
     run(case)
 
 
-# ============================================================
-# 6. Profile modification invalidates an existing confirmation
-# ============================================================
-
-
 def test_profile_change_blocks_old_preview_and_new_mutations():
 
     async def case():
@@ -321,7 +285,6 @@ def test_profile_change_blocks_old_preview_and_new_mutations():
 
             preview = await call(mcp, "preview_order")
 
-            # User discovers or declares a peanut allergy.
             changed = await http.patch(
                 "/api/profile",
                 json={
@@ -331,7 +294,6 @@ def test_profile_change_blocks_old_preview_and_new_mutations():
 
             assert changed.status_code == 200
 
-            # Previous approval is no longer valid.
             await reject(
                 mcp,
                 "place_order",
@@ -339,14 +301,12 @@ def test_profile_change_blocks_old_preview_and_new_mutations():
                 confirmation_id=preview["confirmation_id"],
             )
 
-            # Cart now violates the updated profile.
             await reject(
                 mcp,
                 "preview_order",
                 "ALLERGEN_VIOLATION",
             )
 
-            # Adding a safe item cannot hide an existing violation.
             await reject(
                 mcp,
                 "add_to_cart",
@@ -358,8 +318,6 @@ def test_profile_change_blocks_old_preview_and_new_mutations():
 
             assert len(cart["items"]) == 1
             assert not cart["valid"]
-
-            # Removing the unsafe item is still permitted.
             await call(
                 mcp,
                 "set_cart_quantity",
@@ -372,11 +330,6 @@ def test_profile_change_blocks_old_preview_and_new_mutations():
             assert cart["items"] == []
 
     run(case)
-
-
-# ============================================================
-# 7. Explicit constraints survive an incorrect LLM planner
-# ============================================================
 
 
 def test_genie_explicit_constraints_survive_bad_planner_and_clarification(
@@ -395,8 +348,6 @@ def test_genie_explicit_constraints_survive_bad_planner_and_clarification(
                 {},
             )
 
-        # Deliberately simulate incorrect intent extraction:
-        # omit the peanut restriction and increase the budget.
         query = "Lemon Rice" if "rice" in ctx["message"] else "Mysore Masala Dosa"
 
         return (
@@ -424,7 +375,6 @@ def test_genie_explicit_constraints_survive_bad_planner_and_clarification(
 
             assert first["reply"] == "Which dish?"
 
-            # Lemon Rice is affordable but contains peanuts.
             result = await turn(http, "rice")
 
             assert result["pending"] is None
@@ -433,7 +383,6 @@ def test_genie_explicit_constraints_survive_bad_planner_and_clarification(
 
             assert cart["items"] == []
 
-            # Mysore Masala Dosa is safe but costs 343.
             result = await turn(http, "dosa")
 
             assert result["pending"] is None
@@ -447,11 +396,6 @@ def test_genie_explicit_constraints_survive_bad_planner_and_clarification(
             assert orders["orders"] == []
 
     run(case)
-
-
-# ============================================================
-# 8. Less-spicy replacement, stale approval and request replay
-# ============================================================
 
 
 def test_genie_less_spicy_swap_outdated_approval_and_request_id(
@@ -514,16 +458,12 @@ def test_genie_less_spicy_swap_outdated_approval_and_request_id(
 
             by_id = {d["id"]: d for d in menu["dishes"]}
 
-            # Replacement must really be less spicy.
             assert by_id[replacement]["spice_level"] < by_id[original]["spice_level"]
 
-            # Replacement still respects the user's allergy.
             assert "peanut" not in by_id[replacement]["allergens"]
 
             assert second["pending"]["kind"] == "place"
 
-            # Reusing an existing request ID for a different
-            # operation must be rejected.
             conflict = await http.post(
                 "/api/genie/chat",
                 json={
@@ -536,7 +476,6 @@ def test_genie_less_spicy_swap_outdated_approval_and_request_id(
 
             assert conflict.json()["error"]["code"] == "REQUEST_ID_REUSED"
 
-            # Approval referring to the previous cart is stale.
             old = await turn(
                 http,
                 "yes",
@@ -550,7 +489,6 @@ def test_genie_less_spicy_swap_outdated_approval_and_request_id(
 
             assert orders["orders"] == []
 
-            # Only the current approval can place the order.
             final = await turn(
                 http,
                 "yes",

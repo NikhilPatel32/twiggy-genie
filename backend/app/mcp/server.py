@@ -44,10 +44,6 @@ from app.mcp.schemas import (
 logger = logging.getLogger(__name__)
 
 
-# ---------------------------------------------------------
-# Reusable input types
-# ---------------------------------------------------------
-
 DishID = Annotated[str, Field(pattern=r"^D\d{4}$")]
 
 RestaurantID = Annotated[str, Field(pattern=r"^R\d{3}$")]
@@ -60,10 +56,6 @@ AbsoluteQuantity = Annotated[int, Field(ge=0, le=100)]
 
 ConfirmationID = Annotated[str, Field(min_length=20, max_length=128)]
 
-
-# ---------------------------------------------------------
-# Tool annotations
-# ---------------------------------------------------------
 
 READ = ToolAnnotations(
     readOnlyHint=True,
@@ -78,11 +70,6 @@ WRITE = ToolAnnotations(
     idempotentHint=False,
     openWorldHint=False,
 )
-
-
-# ---------------------------------------------------------
-# Shared helper functions
-# ---------------------------------------------------------
 
 
 def csv_env(name: str, default: str) -> list[str]:

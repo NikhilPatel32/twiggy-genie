@@ -1,5 +1,3 @@
-# Direct/core dependencies from the verified Linux Python 3.12 test run.
-# Not a full transitive lock. Windows Python 3.11 compatibility is to be verified.
 fastapi==0.141.1
 uvicorn==0.52.1
 sqlalchemy==2.1.10

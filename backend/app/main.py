@@ -46,16 +46,12 @@ async def lifespan(app: FastAPI):
 
         logger.info("PostgreSQL connection successful.")
 
-        # Start order simulator.
         if settings.SIMULATOR_ENABLED:
             task = asyncio.create_task(run_simulator(stop))
-
-        # Create a fresh MCP server for this application lifespan.
         mcp = create_mcp_server()
 
         app.state.mcp_http = mcp.streamable_http_app()
 
-        # Start MCP's Streamable HTTP session manager.
         async with mcp.session_manager.run():
             yield
 
@@ -130,6 +126,4 @@ def database_health_check():
         )
 
 
-# Register the exact MCP path.
-# MCPGateway authenticates every MCP request.
 app.router.routes.append(Route("/mcp", endpoint=MCPGateway()))

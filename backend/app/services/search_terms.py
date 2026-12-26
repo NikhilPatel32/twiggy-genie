@@ -66,17 +66,23 @@ def normalize_search_terms(
     )
 
     def broad(value, *, is_cuisine=False):
-        # Remove only explicit exclusion phrases whose normalized allergen
-        # is already enforced. Remaining named food tokens are untouched.
         value = normalize(value)
-        allergen_pattern = r"tree nuts?|peanuts?|shellfish|gluten|dairy|milk|eggs?|soy(?:a)?|nuts?"
+        allergen_pattern = (
+            r"tree nuts?|peanuts?|shellfish|gluten|dairy|milk|eggs?|soy(?:a)?|nuts?"
+        )
 
         def strip_enforced(match):
             labels = set(normalize_allergens([match.group("allergen")]))
             return " " if labels <= allergens else match.group(0)
 
-        clean = re.sub(rf"\b(?:no|without|avoid|free from|allergic to)\s+(?P<allergen>{allergen_pattern})\b", strip_enforced, value)
-        clean = re.sub(rf"\b(?P<allergen>{allergen_pattern})\s+free\b", strip_enforced, clean)
+        clean = re.sub(
+            rf"\b(?:no|without|avoid|free from|allergic to)\s+(?P<allergen>{allergen_pattern})\b",
+            strip_enforced,
+            value,
+        )
+        clean = re.sub(
+            rf"\b(?P<allergen>{allergen_pattern})\s+free\b", strip_enforced, clean
+        )
         words = set(re.findall(r"[^\W_]+", clean))
         stripped = clean != value
 
@@ -87,22 +93,21 @@ def normalize_search_terms(
 
             return False
 
-        if not is_cuisine and not words & (MEALS | {"veg", "vegetarian", "jain"}) and not stripped:
+        if (
+            not is_cuisine
+            and not words & (MEALS | {"veg", "vegetarian", "jain"})
+            and not stripped
+        ):
             return False
 
-        # Only remove vegetarian descriptors when
-        # vegetarian restrictions are already enforced.
         if words & {"veg", "vegetarian"} and not diets & {"veg", "jain"}:
 
             return False
 
-        # Never discard an unenforced Jain restriction.
         if "jain" in words and "jain" not in diets:
 
             return False
 
-        # Only remove dairy-free descriptions when
-        # the actual allergen constraint exists.
         if "dairy" in words:
 
             if "dairy" not in allergens or not words & {"free", "no", "without"}:
@@ -126,8 +131,6 @@ def normalize_search_terms(
     return query, cuisine
 
 
-# The competition catalogue uses parenthesized size/variant labels.
-# A grounded base name matches all its variants, but not other dishes.
 def base_dish_name(value: str) -> str:
     return re.sub(r"\s*\([^)]*\)\s*$", "", value).strip()
 

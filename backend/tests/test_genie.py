@@ -98,7 +98,6 @@ def test_genie_high_value_and_replay(monkeypatch):
 
             assert "confirmation_id" not in p["pending"]["preview"]
 
-            # First approval must not create an order.
             p = await turn(
                 http,
                 "yes",
@@ -108,8 +107,6 @@ def test_genie_high_value_and_replay(monkeypatch):
             assert p["pending"]["kind"] == "place"
 
             assert p["order"] is None
-
-            # Second approval creates the order.
             ref = p["pending"]["approval_ref"]
 
             rid = str(uuid4())
@@ -118,16 +115,10 @@ def test_genie_high_value_and_replay(monkeypatch):
 
             assert o["order"]["total"] == 2058
 
-            # Retried request returns same result.
             assert await turn(http, "yes", ref, rid) == o
-
-            # Repeated confirmation cannot place again.
             assert (await turn(http, "yes"))["order"] is None
 
-            # Confirmation must not invoke the LLM.
             assert calls == ["preview"]
-
-        # Another user's conversation is independent.
         async with http_client(await new_user()) as other:
 
             assert (await other.get("/api/genie/state")).json()["history"] == []
@@ -173,25 +164,20 @@ def test_genie_allergen_edit_and_stale(monkeypatch):
 
         async with http_client(token) as http:
 
-            # Allergy restriction.
             assert not (await turn(http, "peanut"))["cart"]["items"]
 
-            # Clarification.
             assert (await turn(http, "ambiguous"))["reply"] == "Which cuisine?"
 
-            # Compatible dish.
             p = await turn(http, "dosa")
 
             assert p["pending"]["kind"] == "place"
 
             assert p["cart"]["items"][0]["quantity"] == 1
 
-            # Multi-turn edit.
             p = await turn(http, "two")
 
             assert p["cart"]["items"][0]["quantity"] == 2
 
-            # External MCP client modifies the live cart.
             async with session(token) as mcp:
 
                 await call(
@@ -201,7 +187,6 @@ def test_genie_allergen_edit_and_stale(monkeypatch):
                     quantity=3,
                 )
 
-            # Old approval cannot confirm modified cart.
             o = await turn(http, "yes")
 
             assert o["order"] is None

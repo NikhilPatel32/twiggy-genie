@@ -41,7 +41,6 @@ def resolve_address(city: str, address: str, *, evaluation: bool = False):
             return float(loc["lat"]), float(loc["lng"]), "google_geocoding"
         raise CommerceError("ADDRESS_CITY_MISMATCH", "Enter a more specific address in your selected city.", 422)
     except (httpx.HTTPError, KeyError, ValueError, TypeError):
-        # Never log the full HTTP request: its query contains the API key.
         raise CommerceError("GEOCODING_UNAVAILABLE", "Address lookup is unavailable. Try again.", 503) from None
 
 def haversine_km(lat1, lng1, lat2, lng2):
@@ -55,7 +54,6 @@ def travel_times(restaurants, profile):
     times = {r.id: (max(1, math.ceil(haversine_km(r.lat, r.lng, profile.lat, profile.lng)
                                    / settings.DEFAULT_DELIVERY_SPEED_KMPH * 60)), "haversine")
              for r in restaurants}
-    # Test profiles and approximate addresses use deterministic offline ETA.
     if not restaurants or profile.location_source != "google_geocoding" or not settings.GOOGLE_ROUTES_ENABLED:
         return times
     def waypoint(lat, lng):
